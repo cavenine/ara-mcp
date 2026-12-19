@@ -61,6 +61,9 @@ func testPreview(t *testing.T, name, path string) {
 			if r.Method != "GET" || r.URL.Path != "/api/v1"+path {
 				t.Errorf("bad preview route %s", r.URL)
 			}
+			if name == "get_bahtinov_frame" {
+				w.Header().Set("X-Frame-Seq", "42")
+			}
 			w.WriteHeader(status)
 			if status == 200 {
 				w.Write([]byte{255, 216, 255, 217})
@@ -71,6 +74,12 @@ func testPreview(t *testing.T, name, path string) {
 			t.Fatalf("%s response %v %v", name, result, err)
 		}
 		if status == 200 {
+			if name == "get_bahtinov_frame" {
+				b, _ := json.Marshal(result.StructuredContent)
+				if !strings.Contains(string(b), `"frame_seq":42`) {
+					t.Fatalf("missing frame identity %s", b)
+				}
+			}
 			image, ok := result.Content[0].(*mcp.ImageContent)
 			if !ok || image.MIMEType != "image/jpeg" {
 				t.Fatal("missing JPEG")
@@ -162,7 +171,7 @@ func TestResolveTarget(t *testing.T) {
 	testLookup(t, "resolve_target", "GET", "/targets/resolve?name=M+31", map[string]string{"name": "M 31"}, `{"status":"resolved","ra_deg":10.68}`, `"ra_deg":10.68`)
 }
 func TestStorageContents(t *testing.T) {
-	testLookup(t, "get_storage_contents", "GET", "/storage/contents?uuid=ABCD-1234", map[string]string{"uuid": "ABCD-1234"}, `{"readable":true,"frames":3,"path":"private"}`, `"frames":3`)
+	testLookup(t, "get_storage_contents", "GET", "/storage/contents?uuid=ABCD-1234", map[string]string{"uuid": "ABCD-1234"}, `{"readable":true,"frames":3,"frames_not_copied":0,"path":"private"}`, `"frames_not_copied":0`)
 }
 func TestGearIdentity(t *testing.T) {
 	testLookup(t, "get_equipment_identity", "GET", "/profile/equipment-identity", map[string]string{}, `{"devices":{"camera":{"name":"Sim","unique_id":"private"}}}`, `"name":"Sim"`)
@@ -172,4 +181,34 @@ func TestSolverAdvice(t *testing.T) {
 }
 func TestAlbum(t *testing.T) {
 	testLookup(t, "get_album_frames", "GET", "/stats/album-frames?since=2026-10-01T00%3A00%3A00Z", map[string]string{"since": "2026-10-01T00:00:00Z"}, `{"frames":[{"frame_id":"abc","profile_id":"private","ra_deg":42}],"total_lights":1}`, `"ra_deg":42`)
+}
+
+func TestAlbumRejectsInvalidSince(t *testing.T) {
+	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected %s", r.URL)
+	})
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_album_frames", Arguments: map[string]string{"since": "yesterday"}})
+	if err != nil || !result.IsError {
+		t.Fatalf("invalid timestamp: %v %v", result, err)
+	}
+}
+
+func TestStorageContentsMissingCounts(t *testing.T) {
+	for _, body := range []string{`{"readable":true,"frames":3}`, `{"readable":true,"frames":null,"frames_not_copied":0}`} {
+		session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, body) })
+		res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_storage_contents", Arguments: map[string]string{"uuid": "ABCD-1234"}})
+		if err != nil || !res.IsError {
+			t.Errorf("accepted incomplete storage counts %s: %v", body, err)
+		}
+	}
+}
+
+func TestAlbumIncomplete(t *testing.T) {
+	for _, body := range []string{`{"frames":[]}`, `{"frames":null,"total_lights":0}`, `{"frames":[{"frame_id":"a"}],"total_lights":0}`} {
+		session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, body) })
+		res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_album_frames", Arguments: map[string]string{"since": "2026-10-01T00:00:00Z"}})
+		if err != nil || !res.IsError {
+			t.Errorf("accepted incomplete album %s: %v", body, err)
+		}
+	}
 }

@@ -25,6 +25,7 @@ const (
 	loopConditionType       = "OpenAstroAra.Sequencer.Conditions.LoopCondition, OpenAstroAra.Sequencer"
 	switchFilterType        = "OpenAstroAra.Sequencer.SequenceItem.FilterWheel.SwitchFilter, OpenAstroAra.Sequencer"
 	takeExposureType        = "NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer"
+	araTakeExposureType     = "OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure, OpenAstroAra.Sequencer"
 	annotationType          = "OpenAstroAra.Sequencer.SequenceItem.Utility.Annotation, OpenAstroAra.Sequencer"
 )
 
@@ -38,7 +39,7 @@ func validateSupportedSequenceBody(body jsontext.Value) error {
 		return errors.New("schemaVersion must be openastroara-sequence-v1")
 	}
 	planned := 0
-	if err := inspectSequentialContainer(root, 1, 1, &planned); err != nil {
+	if err := inspectSequentialContainer(root, 1, 1, &planned, make(filterReferences)); err != nil {
 		return err
 	}
 	if planned == 0 {
@@ -47,12 +48,15 @@ func validateSupportedSequenceBody(body jsontext.Value) error {
 	return nil
 }
 
-func inspectSequentialContainer(container map[string]jsontext.Value, multiplier, depth int, planned *int) error {
+func inspectSequentialContainer(container map[string]jsontext.Value, multiplier, depth int, planned *int, filters filterReferences) error {
 	if depth > maxSequenceNestingDepth {
 		return fmt.Errorf("sequence container nesting exceeds %d levels", maxSequenceNestingDepth)
 	}
 	if typeName, _ := sequenceString(container["$type"]); typeName != sequentialContainerType {
 		return fmt.Errorf("unsupported container type %q", boundedSequenceText(typeName))
+	}
+	if err := requireFieldCase(container, "Items", "Conditions", "Triggers"); err != nil {
+		return err
 	}
 	conditions, err := sequenceCollection(container["Conditions"], true)
 	if err != nil {
@@ -67,6 +71,9 @@ func inspectSequentialContainer(container map[string]jsontext.Value, multiplier,
 		typeName, _ := sequenceString(condition["$type"])
 		if typeName != loopConditionType {
 			return fmt.Errorf("unsupported sequence condition type %q", boundedSequenceText(typeName))
+		}
+		if err := requireFieldCase(condition, "Iterations"); err != nil {
+			return err
 		}
 		iterations, ok := sequenceInt(condition["Iterations"])
 		if !ok || iterations < 1 || iterations > maxSequenceLoopIterations {
@@ -97,6 +104,9 @@ func inspectSequentialContainer(container map[string]jsontext.Value, multiplier,
 		if err != nil {
 			return fmt.Errorf("invalid sequence item: %w", err)
 		}
+		if err := requireFieldCase(item, "ContinueOnError", "ErrorBehavior", "Filter"); err != nil {
+			return err
+		}
 		if value, exists := item["ContinueOnError"]; exists {
 			var continueOnError bool
 			if err := json.Unmarshal(value, &continueOnError); err != nil {
@@ -113,14 +123,19 @@ func inspectSequentialContainer(container map[string]jsontext.Value, multiplier,
 		}
 		switch typeName {
 		case sequentialContainerType:
-			if err := inspectSequentialContainer(item, multiplier, depth+1, planned); err != nil {
+			if err := inspectSequentialContainer(item, multiplier, depth+1, planned, filters); err != nil {
 				return err
 			}
 		case switchFilterType:
-			if err := validateSwitchFilter(item); err != nil {
+			if _, err := filters.resolve(item); err != nil {
 				return err
 			}
-		case takeExposureType:
+		case takeExposureType, araTakeExposureType:
+			policy := item["ErrorBehavior"]
+			name, _ := sequenceString(policy)
+			if string(policy) != "2" && name != "AbortOnError" {
+				return errors.New("TakeExposure requires ErrorBehavior 2 (AbortOnError)")
+			}
 			if err := validateTakeExposure(item); err != nil {
 				return err
 			}
@@ -139,27 +154,65 @@ func boundedSequenceText(value string) string {
 	return strings.ToValidUTF8(value[:160], "�") + "…"
 }
 
-func validateSwitchFilter(item map[string]jsontext.Value) error {
+// Ara serializes repeated profile filters as backward Newtonsoft references.
+type filterReferences map[string]sequenceFilterRequirement
+
+func (refs filterReferences) resolve(item map[string]jsontext.Value) (sequenceFilterRequirement, error) {
 	filter, err := sequenceObject(item["Filter"])
 	if err != nil {
-		return errors.New("SwitchFilter requires a filter object")
+		return sequenceFilterRequirement{}, errors.New("SwitchFilter requires a filter object")
+	}
+	if err := requireFieldCase(filter, "_name", "_position"); err != nil {
+		return sequenceFilterRequirement{}, err
+	}
+	if raw, exists := filter["$ref"]; exists {
+		id, _ := sequenceString(raw)
+		value, ok := refs[id]
+		if !ok || len(filter) != 1 {
+			return sequenceFilterRequirement{}, errors.New("invalid filter reference")
+		}
+		return value, nil
 	}
 	name, nameOK := sequenceString(filter["_name"])
 	position, positionOK := sequenceInt(filter["_position"])
 	if !nameOK || strings.TrimSpace(name) == "" || !positionOK || position < 0 {
-		return errors.New("SwitchFilter requires a non-empty filter name and non-negative slot position")
+		return sequenceFilterRequirement{}, errors.New("SwitchFilter requires a non-empty filter name and non-negative slot position")
+	}
+	value := sequenceFilterRequirement{Name: strings.TrimSpace(name), Position: position}
+	if raw, exists := filter["$id"]; exists {
+		id, _ := sequenceString(raw)
+		if _, duplicate := refs[id]; id == "" || duplicate {
+			return sequenceFilterRequirement{}, errors.New("invalid filter identifier")
+		}
+		refs[id] = value
+	}
+	return value, nil
+}
+
+// Ara binds fields case-insensitively, so aliases can override checked values.
+func requireFieldCase(item map[string]jsontext.Value, fields ...string) error {
+	for key := range item {
+		for _, field := range fields {
+			if key != field && strings.EqualFold(key, field) {
+				return fmt.Errorf("use canonical field name %s", field)
+			}
+		}
 	}
 	return nil
 }
 
 func validateTakeExposure(item map[string]jsontext.Value) error {
+	if err := requireFieldCase(item, "ExposureTime", "ImageType", "Binning", "Gain", "Offset"); err != nil {
+		return err
+	}
 	exposure, ok := sequenceFloat(item["ExposureTime"])
 	if !ok || exposure <= 0 || math.IsInf(exposure, 0) || math.IsNaN(exposure) {
 		return errors.New("TakeExposure.ExposureTime must be a finite positive number of seconds")
 	}
 	if imageType, exists := item["ImageType"]; exists {
-		value, ok := sequenceString(imageType)
-		if !ok || !slices.Contains([]string{"LIGHT", "FLAT", "DARK", "BIAS", "SNAPSHOT", "DARKFLAT"}, strings.ToUpper(value)) {
+		// Ara migrates saved DARKFLAT to DARK before execution. Live edits bypass migration.
+		name, _ := sequenceString(imageType)
+		if name != "DARKFLAT" && !validSequenceImageType(imageType) {
 			return errors.New("TakeExposure.ImageType is unsupported")
 		}
 	}
@@ -167,6 +220,9 @@ func validateTakeExposure(item map[string]jsontext.Value) error {
 		binning, err := sequenceObject(rawBinning)
 		if err != nil {
 			return errors.New("TakeExposure.Binning must be an object")
+		}
+		if err := requireFieldCase(binning, "X", "Y"); err != nil {
+			return err
 		}
 		for _, axis := range []string{"X", "Y"} {
 			value, ok := sequenceInt(binning[axis])
@@ -251,4 +307,10 @@ func sequenceFloat(value jsontext.Value) (float64, bool) {
 	}
 	result, err := strconv.ParseFloat(strings.TrimSpace(value.String()), 64)
 	return result, err == nil
+}
+
+func validSequenceImageType(raw jsontext.Value) bool {
+	// Ara ec9c78a18 opens the shutter for DARKFLAT but catalogs it as dark.
+	value, ok := sequenceString(raw)
+	return ok && slices.Contains([]string{"LIGHT", "FLAT", "DARK", "BIAS", "SNAPSHOT"}, value)
 }

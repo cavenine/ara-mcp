@@ -104,10 +104,15 @@ disabled by default and requires Basic authentication even on loopback.
 
 ### Pausing a run on Ara ec9c78a18
 
+A start and a run-specific interrupt cannot overlap. Read current run state
+after a busy response. Emergency stop remains independent of starts.
+Immediate pause cancels a pending deferred stop. Watch for paused or terminal
+state after requesting a stop. Do not assume the run must reach stopped.
 Immediate pause can discard an exposure and repeat it on resume. For an
 exposure that should finish, use `pause_sequence` with `after_frame: true`
 on the exact reviewed build. Flat sets and flips may finish first.
-`stop_sequence_after_frame` requests a deferred stop. Supply control, intent,
+`stop_sequence_after_frame` defers stopping only during a running TakeExposure
+step. A paused run or a run between exposures stops immediately. Supply control, intent,
 sequence and expected run IDs. Check state after acceptance. Resume can
 restart tracking and guiding or slew back after a flip, or remain held.
 
@@ -117,14 +122,27 @@ restart tracking and guiding or slew back after a flip, or remain held.
 |---|---|
 | `get_sequence_plan` | Read the queued plan by sequence UUID, including calibration blocks and progress. Coordinates are J2000 degrees. |
 | `get_preflight_checklist` | Read today's equipment, storage, safety and alarm checks. Start still performs fresh checks. |
-| `skip_sequence_target` | Ask Ara to skip the rest of the current target. Observe state after acceptance. |
-| `update_sequence_run_fields` | Change settings on a live plan. **Ara persists the edit.** Supply the saved modified_utc as base_modified_utc and 1–64 changes with child-index path, target, key and JSON value. Conditions and triggers require an index. |
+| `skip_sequence_target` | Skip the active target, Flats or Calibration block. This can interrupt the current frame and discard the rest of the block. Observe state after acceptance. |
+| `update_sequence_run_fields` | Observe `paused`, then call `pause_sequence` with a fresh intent under this control to hold the run for editing. **Ara rewrites the entire saved sequence and can discard custom metadata.** Supply `confirm_rewrite=true` only after accepting this risk. Supply the saved modified_utc as base_modified_utc and 1–64 changes with child-index path, target, key and JSON value. Use target `item` with `ExposureTime` (seconds), `Gain`, `Offset`, `Binning` or `ImageType`. Other fields, conditions and triggers require offline editing. |
+
+Both Ara and NINA `TakeExposure` items require `ErrorBehavior` 2 (AbortOnError).
+Update older templates before saving or starting them. Use uppercase image types.
+Ara checks for literal `LIGHT` before waiting for dome synchronization.
+Ara ec9c78a18 migrates saved `DARKFLAT` to `DARK`. Live edits bypass this
+migration and are refused for `DARKFLAT` because the shutter would open.
+
+An automatic hold can resume without warning. The initial request to pause a running sequence does not establish edit permission. Confirm the hold with a new pause intent after Ara reports paused. After a resume attempt, use a fresh pause intent before editing again. Run edits require a paused state because Ara applies changes individually and a running exposure can observe a value before rollback. Edits require the exact ec9c78a18 build because older daemons can ignore
+the revision. Use only X and Y for binning. Change filters and flat exposure ranges offline.
+Camera edits must fit current exposure, gain, offset and binning limits. Live edits
+cannot change loop counts, retry counts or error handling. An incomplete saved edit receipt leaves the result unknown.
 
 The two mutations require control, intent, sequence and expected run IDs. Re-read
 the saved plan after a conflict. If persistence fails the live tree may already
 have changed. Reconcile before making another edit.
 
 ### Observing outcomes (Ara ec9c78a18)
+
+Incomplete mount-limit reports create a gap. Read telescope state again.
 
 For guiding start, stop and dither, pass the returned mutation.receipt_id as
 `operation_id` to `get_recent_ara_events`. Check guider.ok and guider.error
@@ -134,6 +152,8 @@ A completed run with reason_code instruction_failed had failed steps.
 
 ### Ara equipment snapshots (ec9c78a18)
 
+- `get_end_night_status` — Read End Night steps and cancellation status without control or arguments.
+- `get_rotator_status` returns the connection state, runtime motion state and angles in degrees. An unavailable observation leaves motion unknown.
 - `get_mount_verification` — Read plate-solve availability and camera choice without moving or syncing the mount.
 
 ### Additional rig commands (ec9c78a18)
@@ -141,18 +161,22 @@ A completed run with reason_code instruction_failed had failed steps.
 All require control and a unique intent per logical action. HTTP 202 means
 accepted. Check status before assuming that equipment has stopped.
 
-- `verify_mount_position` — Take a plate solve and inspect the outcome. Ara can restore trust on agreement. No implicit sync.
-- `halt_focuser` — Interrupt focuser motion. Read device state to confirm the halt.
-- `halt_rotator` — Interrupt rotator motion. Check device state after acceptance.
-- `get_end_night_status` — Read end-of-night steps and cancellation status.
-- `cancel_end_night` — Request cancellation at the next step boundary. Already completed actions stay in effect.
-- `cancel_filter_swap` — Cancel the pending manual filter prompt without reporting a physical installation.
-- `end_night` — Finish an idle session. Choose leave (stop tracking in place), home or park. Ara stops guiding, disconnects devices and warms the cooler. Host shutdown and restart are disabled. Check progress and final steps via `get_end_night_status`.
-- `confirm_installed_filter` — Report the zero-based position after the operator confirms installation. Requires operator_confirmed=true. Can release a waiting run.
+- `verify_mount_position` — Take a plate solve and inspect `mutation.solve_outcome` on first dispatch or replay. Ara can restore trust on agreement. No implicit sync.
+- `halt_focuser` — Interrupt focuser motion. Read get_rig_context to check focuser motion.
+- `halt_rotator` — Interrupt rotator motion. Read get_rotator_status after acceptance.
+- `cancel_end_night` — Supply `expected_run_id` from End Night status to request cancellation at the next step boundary. Accepted means cancellation is pending. Already completed actions stay in effect.
+- `cancel_filter_swap` — Cancel the matching pending slot by `position`. This can fail a waiting sequence instruction.
+- `end_night` — Finish an idle session. Choose leave (stop tracking in place), home or park. Ara stops guiding, disconnects devices and warms the cooler. Host shutdown and restart are disabled. Match `mutation.receipt_id` to `run_id` for progress and final steps via `get_end_night_status`.
+  On verified Ara ec9c78a18 the adapter checks even after restart for an idle or terminal End Night state before allowing manual equipment actions or sequence starts. Stop and cancellation remain available.
+- `confirm_installed_filter` — Report the zero-based position after the operator confirms installation. Requires operator_confirmed=true. Can move focus and release a waiting run.
 - `set_tracking_rate` — Choose Sidereal, Lunar, Solar or King from advertised rates.
-- `set_dome_follow` — Set enabled to control automatic dome movement.
+- `set_dome_follow` — Set enabled to control automatic dome movement. Following can be disabled while disconnected.
 
-`capture_exposure` also accepts image_type LIGHT, DARK, BIAS, FLAT or DARKFLAT.
+Both manual filter commands require a matching `runtime.pending_slot` from
+`get_rig_context`. During a run, send `sequence_id` and `expected_run_id`.
+Ara has no prompt ID, so recheck the slot and run after a delay.
+
+`capture_exposure` also accepts image_type LIGHT, DARK, BIAS or FLAT.
 Non-light types require the exact reviewed build because older servers may
 silently take a light exposure. The default stays LIGHT.
 - `get_autofocus_step_size` — Read next autofocus step size in focuser steps and its source.
@@ -173,9 +197,17 @@ silently take a light exposure. The default stays LIGHT.
 
 For mask focusing use `start_bahtinov_focus` with exposure_sec (0.05–30)
 and binning (1–4). Read `get_bahtinov_frame` and use `pick_bahtinov_star`
-with x and y in full binned pixels. Stop the loop before removing the mask.
+with x and y in full binned pixels. Match the JPEG's `frame_seq` to
+`get_bahtinov_state` before selecting a star. Scale preview coordinates to
+the crop dimensions and add the crop origin. Without a crop, scale to
+`frame_width` and `frame_height`. Stop the loop before removing the mask.
+Stopping mask focus and cancelling offset calibration use the interrupt lane.
+Pass `mutation.receipt_id` to `get_job_status` after starting offset calibration.
+The same ID is available when replaying the intent.
 `start_filter_offset_calibration` accepts 1–64 filter positions. Review the
-job and per-filter status before saving. Autofocus probes include asymmetry
+job and per-filter status before saving. Save or discard terminal results
+before starting another calibration. Both actions require `expected_job_id`
+from `get_filter_offset_calibration` (`job_id`). Autofocus probes include asymmetry
 when available.
 
 `get_liveview_stack_frame` and `get_session_stack_frame` read Ara's respective
@@ -190,7 +222,7 @@ They can operate while a sequence runs. Reset clears accumulated frames.
 - `get_guider_calibration` — Inspect guider calibration and measured steps.
 - `get_guiding_assistant` — Read assistant results without applying settings.
 - `get_polar_aligner` — Read motorized polar aligner presence, capabilities and position.
-- `stop_polar_correction` — Request a halt to motorized polar correction. Observe the next status.
+- `stop_polar_correction` — Request a halt to motorized polar correction. Acceptance does not confirm a stop. A stop_not_confirmed cause means motion may continue.
 - `resume_polar_correction` — Explicitly resume motorized polar correction. This can move both axes.
 - `home_polar_aligner` — Move the polar aligner to its home position. Verify clearance first.
 - `stop_polar_aligner` — Request a stop on both polar aligner axes. Check status after acceptance.
@@ -198,12 +230,13 @@ They can operate while a sequence runs. Reset clears accumulated frames.
 - `get_sky_model` — Read the fitted sky model and UTC fit time when available.
 - `get_tracking_calibration` — Read tracking exposure ceiling in seconds and UTC calibration time.
 - `get_tracking_prior` — Read prior unguided exposure in seconds and its source.
+  For `tracking_probe.rung_complete` events, check `tracking_probe.usable` before interpreting `passed`. False means insufficient measurement data. An omitted flag leaves usability unknown.
 - `get_guider_settings` — Read the active profile advanced guider settings.
 - `get_unguided_settings` — Read the active profile unguided imaging guard settings.
 - `get_session_statistics` — Read session and frame totals, integration hours and UTC image times.
 - `get_guider_residuals` returns up to 20 polar error estimates in arcminutes and drift in arcseconds per minute.
 - `get_album_frames` requires an RFC3339 `since` timestamp. Narrow the interval on error. Ara has no page cursor here and results must fit both 500 rows and 512 KiB.
 - `resolve_target` takes a `name` up to 128 bytes and returns J2000 degrees. Ara may send the name to SIMBAD on a local miss.
-- `get_storage_contents` may scan the drive identified by `uuid`. It returns aggregate counts and the newest UTC capture time.
+- `get_storage_contents` may scan the drive identified by `uuid`. It returns aggregate counts and the latest frame-file modification time in UTC. Only trust counts when readable is true. Missing counts on a readable drive produce an error.
 - `get_equipment_identity` returns names and last-seen times by slot. Device identifiers are omitted.
 - `get_solver_recommendation` asks Ara to calculate suitable packages for the optics without installing them.

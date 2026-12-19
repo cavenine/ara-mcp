@@ -355,12 +355,13 @@ func sequenceMutationSchema() *jsonschema.Schema {
 	return objectSchema(map[string]*jsonschema.Schema{
 		"sequence": sequenceBodySchema(),
 		"mutation": objectSchema(map[string]*jsonschema.Schema{
-			"outcome":     stringSchema("Ara dispatch outcome"),
-			"receipt_id":  stringSchema("Ara operation receipt ID when supplied"),
-			"sequence_id": stringSchema("Saved Ara sequence ID"),
-			"error_class": stringSchema("Bounded mutation failure class, when present"),
-			"retry_safe":  {Type: "boolean"},
-			"replayed":    {Type: "boolean"},
+			"outcome":       stringSchema("Ara dispatch outcome"),
+			"receipt_id":    stringSchema("Ara operation receipt ID when supplied"),
+			"solve_outcome": stringSchema("Result of verifying the mount position, also on intent replay"),
+			"sequence_id":   stringSchema("Saved Ara sequence ID"),
+			"error_class":   stringSchema("Bounded mutation failure class, when present"),
+			"retry_safe":    {Type: "boolean"},
+			"replayed":      {Type: "boolean"},
 		}),
 	}, "sequence", "mutation")
 }
@@ -389,7 +390,7 @@ func rawJSONArgument(request *mcp.CallToolRequest, name string, fallback jsontex
 }
 
 func araMutationReceipt(result ara.Result, err error) MutationReceipt {
-	receipt := MutationReceipt{Outcome: result.Outcome, ReceiptID: result.ReceiptID, RetrySafe: result.RetrySafe, OperationType: result.OperationType}
+	receipt := MutationReceipt{Outcome: result.Outcome, ReceiptID: result.ReceiptID, RetrySafe: result.RetrySafe, OperationType: result.OperationType, SolveOutcome: result.SolveOutcome}
 	if err != nil {
 		receipt.ErrorClass = toolErrorClass(err)
 	}

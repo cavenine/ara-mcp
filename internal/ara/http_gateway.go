@@ -311,8 +311,7 @@ func (g *httpGateway) doAttempt(ctx context.Context, input request, method strin
 		}
 		if json.Unmarshal(response.body, &receipt) == nil {
 			response.result.ReceiptID = safeRequestID(receipt.OperationID)
-			switch receipt.OperationType {
-			case "guider.start", "guider.stop", "guider.dither":
+			if isGuiderOperation(receipt.OperationType) {
 				response.result.OperationType = receipt.OperationType
 			}
 		}
@@ -548,4 +547,8 @@ func safeRequestID(value string) string {
 		return ""
 	}
 	return value
+}
+
+func isGuiderOperation(name string) bool {
+	return name == "guider.start" || name == "guider.stop" || name == "guider.dither"
 }

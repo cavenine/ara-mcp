@@ -17,6 +17,8 @@ func TestCaptureExposureUsesAraAndReturnsAcceptance(t *testing.T) {
 	var dispatched int
 	session, _ := sequenceSessionAt(t, "ec9c78a18c88629bcdbca36e9345b2766b322574", func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/end-night/status":
+			io.WriteString(w, `{"state":"idle","host_actions":[]}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/sequences":
 			_, _ = io.WriteString(w, `{"items":[],"next_cursor":null,"has_more":false}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/equipment/camera":
@@ -34,6 +36,13 @@ func TestCaptureExposureUsesAraAndReturnsAcceptance(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	})
+	invalid, err := session.CallTool(t.Context(), &mcp.CallToolParams{
+		Name:      "capture_exposure",
+		Arguments: json.RawMessage(`{"control_id":"control-01","intent_id":"capture-invalid","image_type":"DARKFLAT","exposure_sec":2,"bin_x":1,"bin_y":1}`),
+	})
+	if err != nil || !invalid.IsError || dispatched != 0 {
+		t.Fatalf("DARKFLAT dispatched %d, err %v", dispatched, err)
+	}
 	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{
 		Name:      "capture_exposure",
 		Arguments: json.RawMessage(`{"control_id":"control-01","intent_id":"capture-01","image_type":"DARK","exposure_sec":2,"bin_x":1,"bin_y":1}`),
@@ -288,6 +297,58 @@ func TestUnverifiedMount(t *testing.T) {
 		msg, ok := result.Content[0].(*mcp.TextContent)
 		if !result.IsError || !ok || !strings.Contains(msg.Text, "pose_jump_in_session") {
 			t.Errorf("%s hold = %+v", tool, msg)
+		}
+	}
+}
+
+func TestLegacyGuiderReceipt(t *testing.T) {
+	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/sequences":
+			io.WriteString(w, `{"items":[],"has_more":false}`)
+		case "GET /api/v1/equipment/guider":
+			io.WriteString(w, `{"state":"connected"}`)
+		case "POST /api/v1/equipment/guider/start":
+			w.WriteHeader(http.StatusAccepted)
+			io.WriteString(w, `{"operation_id":"guide-old"}`)
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+	})
+	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "start_guiding", Arguments: map[string]string{"control_id": "control-01", "intent_id": "guide-1"}})
+	if err != nil || res.IsError {
+		t.Fatalf("%v %v", res, err)
+	}
+	b, err := json.Marshal(res.StructuredContent)
+	if err != nil || !strings.Contains(string(b), `"receipt_id":"guide-old"`) || !strings.Contains(string(b), `"outcome":"accepted"`) || strings.Contains(string(b), "operation_type") {
+		t.Fatalf("legacy receipt %s %v", b, err)
+	}
+}
+
+func TestLegacyExposureType(t *testing.T) {
+	posts := 0
+	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/sequences":
+			io.WriteString(w, `{"items":[],"has_more":false}`)
+		case "GET /api/v1/equipment/camera":
+			io.WriteString(w, simulatedCameraStatus)
+		case "POST /api/v1/equipment/camera/exposure":
+			posts++
+			b, _ := io.ReadAll(r.Body)
+			if strings.Contains(string(b), "image_type") {
+				t.Errorf("sent type to older Ara: %s", b)
+			}
+			w.WriteHeader(202)
+			io.WriteString(w, `{"frame_id":"frame-01"}`)
+		default:
+			t.Errorf("unexpected %s", r.URL)
+		}
+	})
+	for i, typ := range []string{"DARK", ""} {
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "capture_exposure", Arguments: map[string]any{"control_id": "control-01", "intent_id": "legacy-" + typ, "image_type": typ, "exposure_sec": 2}})
+		if err != nil || result.IsError != (i == 0) || posts != i {
+			t.Fatalf("legacy %v %v posts %d", result, err, posts)
 		}
 	}
 }

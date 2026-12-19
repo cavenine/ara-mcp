@@ -6,17 +6,36 @@ and dated headings. No release has been published.
 ## Unreleased
 
 ### Added
+- Reject incomplete frame counts on readable drives.
+- Surface unconfirmed polar stops and distinguish verified total error from fine error in arcminutes.
 - Add guider diagnostics, polar aligner control, target and profile lookups, solver advice, session statistics and bounded album and storage reads.
+- Preserve tracking probe usability separately from the pass result.
+- Match mask previews to their frame sequence and protect pending filter offsets with job IDs.
 - Add mask focusing, filter offset calibration, probe asymmetry and Ara live view and session stacks.
+- Allow focus stops during busy commands and preserve the filter calibration job ID on replay.
 
+- Bind End Night cancellation to its run ID and preserve mount solve outcomes on replay.
+- Block conflicting manual commands and starts while an adapter-dispatched End Night is active.
+- Preserve End Night run IDs on replay and reject manual DARKFLAT exposures because Ara opens the shutter.
 - Add controlled mount verification, end-of-night routines, filter confirmations, frame types, equipment halts, tracking rates and dome following.
-- Send bodyless POSTs with explicit zero length so Ara accepts immediate pause.
+- Expose rotator motion and angles separately from halt acceptance.
+- Verify pending manual swaps and active run IDs. Recheck control after capability reads.
 
 - Surface run failure reasons, flip and mount holds, and match guider completion events by operation ID.
+- Mark incomplete mount-limit evidence as an event gap instead of inventing stop results.
 
+- Require an explicit operator pause and consent for Ara’s full sequence rewrite, validate edited trees and resolve repeated saved filters.
 - Read sequence plans and daily checklists, skip targets and edit live sequence settings with revision checks.
+- Check live camera edits against connected equipment and preserve the run failure policy.
+- Limit live changes to the five verified exposure settings. Other Ara settings can change execution limits without validation.
+- Require AbortOnError for NINA and Ara exposures and refuse live DARKFLAT edits.
+- Validate live frame types and require offline filter edits to prevent silent slot fallback.
+- Keep loop counts and retry counts fixed during live edits.
+- Require verified Ara revision support for live edits. Reject ambiguous binning and changes to flat exposure ranges.
 
+- Send bodyless POSTs with explicit zero length so Ara accepts immediate pause.
 - Respect Ara WebSocket capacity delays, surface bounded refusals and block unverified mount moves. Add deferred pause and stop controls.
+- Reject overlapping starts and run-targeted stops so a replacement run cannot receive an earlier stop.
 
 
 - Restyle the optional resource dashboard with an astronomy-inspired, responsive

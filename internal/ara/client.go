@@ -76,6 +76,7 @@ const (
 
 // Result contains response evidence and retry classification, not inferred device state.
 type Result struct {
+	SolveOutcome  string
 	OperationType string
 	Outcome       Outcome
 	Status        int
