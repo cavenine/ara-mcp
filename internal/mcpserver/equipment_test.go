@@ -219,7 +219,7 @@ func TestEmergencyStopReturnsAraRungsAndReplaysWithoutRedispatch(t *testing.T) {
 			return
 		}
 		stops++
-		_, _ = io.WriteString(w, `{"already_in_progress":false,"runs_aborted":1,"exposure_aborted":true,"guiding_stopped":false,"park_requested":true,"flat_panel_light_off":false,"failed_rungs":[]}`)
+		_, _ = io.WriteString(w, `{"already_in_progress":false,"runs_aborted":1,"exposure_aborted":true,"guiding_stopped":false,"mount_stopped":true,"cooler_off":false,"flat_panel_light_off":false,"failed_rungs":["cooler_off"]}`)
 	})
 	call := func() *mcp.CallToolResult {
 		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{
@@ -236,7 +236,7 @@ func TestEmergencyStopReturnsAraRungsAndReplaysWithoutRedispatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.IsError || !strings.Contains(string(firstJSON), `"outcome":"completed"`) || !strings.Contains(string(firstJSON), `"runs_aborted":1`) {
+	if strings.Contains(string(firstJSON), "park_requested") || !strings.Contains(string(firstJSON), `"mount_stopped":true`) || !strings.Contains(string(firstJSON), `"cooler_off":false`) || !strings.Contains(string(firstJSON), `"failed_rungs":["cooler_off"]`) || first.IsError || !strings.Contains(string(firstJSON), `"outcome":"completed"`) || !strings.Contains(string(firstJSON), `"runs_aborted":1`) {
 		t.Fatalf("emergency stop = %s", firstJSON)
 	}
 	replayed := call()

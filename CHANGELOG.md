@@ -4,6 +4,10 @@ Notable changes are recorded here. Released versions will use Semantic Versionin
 and dated headings. No release has been published.
 
 ## Unreleased
+### Fixed
+
+- Preserve emergency stop mount and cooler results, including explicit false values. Report legacy parking requests only when Ara supplies them.
+
 
 ### Added
 

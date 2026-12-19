@@ -50,7 +50,9 @@ type EmergencyStopResult struct {
 	RunsAborted       int      `json:"runs_aborted"`
 	ExposureAborted   bool     `json:"exposure_aborted"`
 	GuidingStopped    bool     `json:"guiding_stopped"`
-	ParkRequested     bool     `json:"park_requested"`
+	MountStopped      *bool    `json:"mount_stopped,omitzero"`
+	CoolerOff         *bool    `json:"cooler_off,omitzero"`
+	ParkRequested     *bool    `json:"park_requested,omitzero"` // Legacy Ara only.
 	FlatPanelLightOff bool     `json:"flat_panel_light_off"`
 	FailedRungs       []string `json:"failed_rungs"`
 }
