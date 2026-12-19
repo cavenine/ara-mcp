@@ -612,15 +612,27 @@ remain outstanding under O1/T10.
 
 ### T04–T07 compatibility (#24–27)
 
+TestTargetedStopBlocksReplacementStart reproduced a start during session
+verification and passed after interlocking starts with targeted interrupts.
+
+TestCapacityRecovery detected a premature reconnect with the delay removed
+and passed with a one-second Retry-After inside the recovery window.
+
+The pause, stop and abort framing test failed with chunked empty requests and
+passed with explicit zero-length POSTs in TestSequenceExecutionRequests.
+
 Hardware-free tests against Ara ec9c78a18 contracts cover frame controls,
 mount trust, 4xx refusals and capacity backoff. Explicit pose verification
 and live checks remain pending.
 
 ### T06 planning follow-up (#29, #30)
 
+TestUnsafeRunEdit reproduced invalid camera and error policy writes. TestEditFields
+reproduced incomplete saved results. Both passed with preflight and receipt checks.
+
 Implemented read-only planning and guarded run changes for Ara ec9c78a18.
 Mock MCP checks cover a saved plan, checklist, asynchronous target skip and
-paused-run edits with 200, 409, 422 and uncertain persistence failure.
+refusal while running and paused-run edits with 200, 409, 422 and uncertain persistence failure.
 
 ### T08 Progress, events, and image previews
 
@@ -1280,6 +1292,9 @@ Do not create empty decision, failure, deployment, or API documents in advance.
   roadmap; it is not a substitute for accurate user-facing documentation.
 
 ### T14 event follow-up (#28, #31)
+
+TestMountLimit failed on a missing mount result and passed with gap detection.
+TestLegacyGuiderReceipt preserves accepted IDs from older builds.
 
 Implemented for Ara ec9c78a18. Mock socket, SDK and terminal observation tests
 cover sequence reasons, mount limits, guide operation correlation, replay

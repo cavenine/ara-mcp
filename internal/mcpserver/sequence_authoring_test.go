@@ -22,7 +22,7 @@ import (
 func TestCreateSequenceSavesOpaqueBodyWithIntentKey(t *testing.T) {
 	const (
 		sequenceID = "7db1118d-57d9-4657-9779-8e1e619b12c4"
-		body       = `{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","unknown":{"large":9007199254740993},"Items":{"$type":"System.Collections.ObjectModel.ObservableCollection` + "`" + `1[[OpenAstroAra.Sequencer.SequenceItem.ISequenceItem, OpenAstroAra.Sequencer]], System.ObjectModel","$values":[{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ExposureTime":120.0,"ImageType":"LIGHT","Binning":{"X":1,"Y":1}}]}}`
+		body       = `{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","unknown":{"large":9007199254740993},"Items":{"$type":"System.Collections.ObjectModel.ObservableCollection` + "`" + `1[[OpenAstroAra.Sequencer.SequenceItem.ISequenceItem, OpenAstroAra.Sequencer]], System.ObjectModel","$values":[{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ErrorBehavior":2,"ExposureTime":120.0,"ImageType":"LIGHT","Binning":{"X":1,"Y":1}}]}}`
 	)
 	var creates int
 	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
@@ -120,7 +120,7 @@ func TestCreateSequenceRejectsUnsupportedExecutableTypeBeforeSaving(t *testing.T
 func TestSavedSequenceLogCorrelatesIDWithoutBody(t *testing.T) {
 	const (
 		sequenceID = "7db1118d-57d9-4657-9779-8e1e619b12c4"
-		body       = `{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Items":{"$values":[{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ExposureTime":30}]},"private_note":"do not log this"}`
+		body       = `{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Items":{"$values":[{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ErrorBehavior":2,"ExposureTime":30}]},"private_note":"do not log this"}`
 	)
 	session, logs := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/sequences" {
@@ -269,7 +269,7 @@ func TestInstantiateSequenceTemplateSavesWithoutStarting(t *testing.T) {
 }
 
 func TestValidateSequenceDistinguishesStructuralValidityFromUnsupportedPalette(t *testing.T) {
-	const body = `{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Items":{"$values":[{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ExposureTime":30},{"$type":"Vendor.Plugin.SequenceItem.RunScript, Vendor.Plugin"}]}}`
+	const body = `{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Items":{"$values":[{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ErrorBehavior":2,"ExposureTime":30},{"$type":"Vendor.Plugin.SequenceItem.RunScript, Vendor.Plugin"}]}}`
 	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/sequences/validate" {
 			t.Errorf("request = %s %s", r.Method, r.URL.Path)
@@ -323,7 +323,7 @@ func TestValidateSequenceRejectsContinueOnErrorForExecution(t *testing.T) {
 }
 
 func TestSupportedSequencePaletteAcceptsBoundedLRGBBlock(t *testing.T) {
-	body := jsontext.Value(`{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Items":{"$values":[{"$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Conditions":{"$values":[{"$type":"OpenAstroAra.Sequencer.Conditions.LoopCondition, OpenAstroAra.Sequencer","Iterations":30}]},"Items":{"$values":[{"$type":"OpenAstroAra.Sequencer.SequenceItem.FilterWheel.SwitchFilter, OpenAstroAra.Sequencer","Filter":{"_name":"L","_position":0}},{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ExposureTime":120,"ImageType":"LIGHT","Binning":{"X":1,"Y":1}}]},"Triggers":{"$values":[]}}]}}`)
+	body := jsontext.Value(`{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Items":{"$values":[{"$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Conditions":{"$values":[{"$type":"OpenAstroAra.Sequencer.Conditions.LoopCondition, OpenAstroAra.Sequencer","Iterations":30}]},"Items":{"$values":[{"$type":"OpenAstroAra.Sequencer.SequenceItem.FilterWheel.SwitchFilter, OpenAstroAra.Sequencer","Filter":{"_name":"L","_position":0}},{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ErrorBehavior":2,"ExposureTime":120,"ImageType":"LIGHT","Binning":{"X":1,"Y":1}}]},"Triggers":{"$values":[]}}]}}`)
 	if err := validateSupportedSequenceBody(body); err != nil {
 		t.Fatalf("verified LRGB loop block rejected: %v", err)
 	}
@@ -339,7 +339,7 @@ func TestSupportedSequencePaletteAcceptsBoundedLRGBBlock(t *testing.T) {
 	if err := validateSupportedSequenceBody(tooDeep); err == nil || !strings.Contains(err.Error(), "nesting") {
 		t.Fatalf("over-deep sequence error = %v", err)
 	}
-	item := `{"$type":"` + takeExposureType + `","ExposureTime":30}`
+	item := `{"$type":"` + takeExposureType + `","ErrorBehavior":2,"ExposureTime":30}`
 	items := strings.TrimSuffix(strings.Repeat(item+",", maxPlannedInstructions+1), ",")
 	tooManyInstructions := jsontext.Value(`{"schemaVersion":"openastroara-sequence-v1","$type":"` + sequentialContainerType + `","Items":{"$values":[` + items + `]}}`)
 	if err := validateSupportedSequenceBody(tooManyInstructions); err == nil || !strings.Contains(err.Error(), "planned instructions") {

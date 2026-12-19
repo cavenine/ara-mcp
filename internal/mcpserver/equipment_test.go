@@ -287,3 +287,27 @@ func TestUnverifiedMount(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyGuiderReceipt(t *testing.T) {
+	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/sequences":
+			io.WriteString(w, `{"items":[],"has_more":false}`)
+		case "GET /api/v1/equipment/guider":
+			io.WriteString(w, `{"state":"connected"}`)
+		case "POST /api/v1/equipment/guider/start":
+			w.WriteHeader(http.StatusAccepted)
+			io.WriteString(w, `{"operation_id":"guide-old"}`)
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+	})
+	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "start_guiding", Arguments: map[string]string{"control_id": "control-01", "intent_id": "guide-1"}})
+	if err != nil || res.IsError {
+		t.Fatalf("%v %v", res, err)
+	}
+	b, err := json.Marshal(res.StructuredContent)
+	if err != nil || !strings.Contains(string(b), `"receipt_id":"guide-old"`) || !strings.Contains(string(b), `"outcome":"accepted"`) || strings.Contains(string(b), "operation_type") {
+		t.Fatalf("legacy receipt %s %v", b, err)
+	}
+}

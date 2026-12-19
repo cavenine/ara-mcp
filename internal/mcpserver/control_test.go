@@ -338,14 +338,17 @@ func TestControlManager_DispatchChecksAraIdentityBeforeMutation(t *testing.T) {
 }
 
 func TestControlManager_ReconnectsUsingTheSameAraSession(t *testing.T) {
-	testReconnect(t, false)
+	testReconnect(t, 0)
 }
-func TestCapacityBackoff(t *testing.T) { testReconnect(t, true) }
-func testReconnect(t *testing.T, full bool) {
+func TestCapacityBackoff(t *testing.T)  { testReconnect(t, 30*time.Second) }
+func TestCapacityRecovery(t *testing.T) { testReconnect(t, time.Second) }
+func testReconnect(t *testing.T, retryAfter time.Duration) {
 	t.Helper()
 	const sessionID = "b15e5138-12f0-4c41-8a43-ed79ef527e12"
 	var connectCalls atomic.Int64
 	var websocketCalls atomic.Int64
+	var refusedAt atomic.Value
+	const recoveryWindow = 3 * time.Second
 	var clientHostname atomic.Value
 	reconnected := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -383,11 +386,15 @@ func testReconnect(t *testing.T, full bool) {
 			}
 			_, _ = io.WriteString(w, `{"session_id":"`+sessionID+`","hostname":"`+request.Hostname+`","connected_at":"2026-10-05T00:00:00Z"}`)
 		case "/api/v1/ws":
-			if full && websocketCalls.Load() > 0 {
+			if retryAfter > 0 && websocketCalls.Load() == 1 {
 				websocketCalls.Add(1)
-				w.Header().Set("Retry-After", "30")
+				refusedAt.Store(time.Now())
+				w.Header().Set("Retry-After", fmt.Sprint(int(retryAfter/time.Second)))
 				w.WriteHeader(503)
 				return
+			}
+			if at, ok := refusedAt.Load().(time.Time); ok && time.Since(at) < retryAfter {
+				t.Errorf("retried after %s, want at least %s", time.Since(at), retryAfter)
 			}
 			conn, err := websocket.Accept(w, r, nil)
 			if err != nil {
@@ -450,9 +457,7 @@ func testReconnect(t *testing.T, full bool) {
 		t.Fatal(err)
 	}
 	t.Cleanup(control.stop)
-	if full {
-		control.reconnectWindow = time.Second
-	}
+	control.reconnectWindow = recoveryWindow
 	control.reconnectInterval = time.Millisecond
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
@@ -460,7 +465,7 @@ func testReconnect(t *testing.T, full bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if full {
+	if retryAfter >= recoveryWindow {
 		for control.Snapshot().ControlOwnership != "connection_lost" {
 			select {
 			case <-ctx.Done():
@@ -485,14 +490,18 @@ func testReconnect(t *testing.T, full bool) {
 	if status.LastHeartbeat == nil || status.LastReconciliation == nil {
 		t.Fatalf("reconnect diagnostics = %+v, want heartbeat and reconciliation timestamps", status)
 	}
-	if got := collectCounter(t, reader, "ara.websocket.reconnects"); got != 1 {
-		t.Fatalf("WebSocket reconnect attempts = %d, want 1", got)
+	attempts := int64(1)
+	if retryAfter > 0 {
+		attempts++
+	}
+	if got := collectCounter(t, reader, "ara.websocket.reconnects"); got != attempts {
+		t.Fatalf("WebSocket reconnect attempts = %d, want %d", got, attempts)
 	}
 	if got := collectCounter(t, reader, "ara.websocket.heartbeats"); got != 1 {
 		t.Fatalf("WebSocket heartbeats = %d, want 1", got)
 	}
-	if got := connectCalls.Load(); got != 2 {
-		t.Fatalf("Ara connect calls = %d, want initial claim plus same-session reclaim", got)
+	if got := connectCalls.Load(); got != attempts+1 {
+		t.Fatalf("Ara connect calls = %d, want initial claim plus %d reclaims", got, attempts)
 	}
 	if err := control.End(ctx, started.ControlID, "control-request-02"); err != nil {
 		t.Fatal(err)
@@ -1116,11 +1125,58 @@ func TestControlManager_DispatchMutationRejectsNewIntentsAtCapacity(t *testing.T
 	}
 }
 
+func TestTargetedStopBlocksReplacementStart(t *testing.T) {
+	checked, release := make(chan struct{}), make(chan struct{})
+	var checks atomic.Int64
+	control := mutationControlWithInfoHook(t, func() {
+		if checks.Add(1) == 1 {
+			close(checked)
+			<-release
+		}
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	dispatch := func(context.Context) (MutationReceipt, error) {
+		return MutationReceipt{Outcome: ara.OutcomeAccepted}, nil
+	}
+	go func() {
+		_, err := control.DispatchMutation(ctx, MutationRequest{ControlID: "control-01", IntentID: "stop-A", Operation: "stop_sequence_after_frame", Kind: MutationInterrupt, Arguments: []byte("stop"), ExpectedRunID: "run-A", Preflight: func(context.Context) (RunSnapshot, error) {
+			return RunSnapshot{Known: true, ActiveRun: true, RunID: "run-A"}, nil
+		}}, dispatch)
+		done <- err
+	}()
+	select {
+	case <-checked:
+	case <-ctx.Done():
+		close(release)
+		t.Fatal("stop never verified ownership")
+	}
+	start := MutationRequest{ControlID: "control-01", IntentID: "start-B", Operation: "start_sequence", Kind: MutationStartRun, Arguments: []byte("start"), Preflight: func(context.Context) (RunSnapshot, error) { return RunSnapshot{Known: true}, nil }}
+	_, err := control.DispatchMutation(ctx, start, dispatch)
+	close(release)
+	if stopErr := <-done; stopErr != nil {
+		t.Fatal(stopErr)
+	}
+	if !errors.Is(err, errMutationBusy) {
+		t.Fatalf("replacement admitted during targeted stop: %v", err)
+	}
+	if receipt, err := control.DispatchMutation(ctx, start, dispatch); err != nil || receipt.Replayed {
+		t.Fatalf("start after stop %v %v", receipt, err)
+	}
+}
+
 func newMutationTestControl(t *testing.T) *ControlManager {
+	t.Helper()
+	return mutationControlWithInfoHook(t, func() {})
+}
+
+func mutationControlWithInfoHook(t *testing.T, hook func()) *ControlManager {
 	t.Helper()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/server/info":
+			hook()
 			_, _ = io.WriteString(w, `{"server_uuid":"server-01","version":"1.0.0","api":"v1"}`)
 		case "/api/v1/server/versions":
 			_, _ = io.WriteString(w, `{"daemon_version":"1.0.0","daemon_git_sha":"build-01","api_surfaces":[{"name":"rest","version":"1.0.0"}]}`)
