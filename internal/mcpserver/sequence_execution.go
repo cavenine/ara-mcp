@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/cavenine/ara-mcp/internal/ara"
 	"github.com/google/jsonschema-go/jsonschema"
@@ -19,6 +20,13 @@ import (
 )
 
 func registerSequenceExecutionTools(server *mcp.Server, instrumentation toolInstrumentation, client *ara.Client, control *ControlManager) {
+	addTool(server, instrumentation, &mcp.Tool{Name: "get_sequence_plan", Description: "Read queued targets and calibration blocks, J2000 RA and Dec in degrees, exposures in seconds and plan frame counts. Run ID may be absent.", InputSchema: objectSchema(map[string]*jsonschema.Schema{"sequence_id": stringSchema("Ara sequence UUID")}, "sequence_id"), OutputSchema: &jsonschema.Schema{Type: "object", AdditionalProperties: &jsonschema.Schema{}}, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)}}, func(ctx context.Context, _ *mcp.CallToolRequest, input SequenceInput) (jsontext.Value, error) {
+		id, err := normalizeSequenceID(input.SequenceID)
+		if err != nil {
+			return nil, errInvalidArgument
+		}
+		return client.SequencePlan(ctx, id, requestID(ctx))
+	})
 	addTool(server, instrumentation, &mcp.Tool{
 		Name:        "get_sequence_state",
 		Description: "Read Ara's current state for a saved sequence. Missing in-memory run state is not evidence of completion.",
@@ -42,8 +50,17 @@ func registerSequenceExecutionTools(server *mcp.Server, instrumentation toolInst
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input sequenceStartInput) (SequenceExecutionResult, error) {
 		return startSequence(ctx, instrumentation, client, control, input)
 	})
-	for _, action := range []string{"pause", "resume", "stop", "abort", "stop_after_frame"} {
+	for _, action := range []string{"pause", "resume", "stop", "abort", "stop_after_frame", "skip_target", "edit_fields"} {
 		schema := executionMutationInputSchema(true)
+		if action == "edit_fields" {
+			schema.Properties["base_modified_utc"] = stringSchema("UTC modified_utc of the sequence used to compute paths")
+			schema.Properties["changes"] = &jsonschema.Schema{Type: "array", Items: objectSchema(map[string]*jsonschema.Schema{
+				"path":   {Type: "array", Items: &jsonschema.Schema{Type: "integer"}, Description: "Zero-based child indices from the root"},
+				"target": stringSchema("item, condition or trigger"), "index": {Type: "integer", Description: "Required for condition or trigger"},
+				"key": stringSchema("Stored setting name"), "value": {Description: "New setting value in Ara sequence JSON"},
+			}, "path", "target", "key", "value")}
+			schema.Required = append(schema.Required, "changes", "base_modified_utc")
+		}
 		if action == "pause" {
 			schema.Properties["after_frame"] = &jsonschema.Schema{Type: "boolean", Description: "Finish and file the exposure before pausing. Requires verified Ara build ec9c78a18."}
 		}
@@ -65,6 +82,7 @@ type sequenceStartInput struct {
 }
 
 type sequenceRunControlInput struct {
+	ara.RunEdit
 	ControlID     string `json:"control_id"`
 	IntentID      string `json:"intent_id"`
 	SequenceID    string `json:"sequence_id"`
@@ -74,6 +92,7 @@ type sequenceRunControlInput struct {
 
 // SequenceExecutionResult separates Ara command acceptance from its observed state.
 type SequenceExecutionResult struct {
+	Sequence              jsontext.Value  `json:"sequence,omitempty"`
 	Mutation              MutationReceipt `json:"mutation"`
 	State                 jsontext.Value  `json:"state,omitempty"`
 	StateObservationError string          `json:"state_observation_error,omitempty"`
@@ -102,12 +121,19 @@ func executionMutationInputSchema(runControl bool) *jsonschema.Schema {
 func executionMutationSchema() *jsonschema.Schema {
 	return objectSchema(map[string]*jsonschema.Schema{
 		"mutation":                sequenceMutationSchema().Properties["mutation"],
+		"sequence":                {Type: "object", AdditionalProperties: &jsonschema.Schema{}},
 		"state":                   {Type: "object", AdditionalProperties: &jsonschema.Schema{}},
 		"state_observation_error": stringSchema("Bounded error class if the immediate state read was unavailable"),
 	}, "mutation")
 }
 
 func runToolName(action string) string {
+	if action == "edit_fields" {
+		return "update_sequence_run_fields"
+	}
+	if action == "skip_target" {
+		return "skip_sequence_target"
+	}
 	if action == "stop_after_frame" {
 		return "stop_sequence_after_frame"
 	}
@@ -116,6 +142,10 @@ func runToolName(action string) string {
 
 func actionDescription(action string) string {
 	switch action {
+	case "edit_fields":
+		return "Change allowed settings in a running or paused sequence. Ara also saves the plan. Supply the revision used for the paths and check the returned sequence."
+	case "skip_target":
+		return "Skip the rest of the active target. Observe run state after acceptance."
 	case "pause":
 		return "Pause immediately by default. Ara can discard an in-flight exposure and repeat it on resume. Flat sets and flips finish first. Check state for actual suspension."
 	case "resume":
@@ -188,10 +218,16 @@ func controlSequence(ctx context.Context, instrumentation toolInstrumentation, c
 			return SequenceExecutionResult{}, fmt.Errorf("%w: after_frame requires pause on verified Ara ec9c78a18", errUnsupportedEquipment)
 		}
 	}
-	arguments, err := json.Marshal(struct {
-		SequenceID string `json:"sequence_id"`
-		AfterFrame bool   `json:"after_frame,omitzero"`
-	}{sequenceID, input.AfterFrame})
+	if action == "edit_fields" {
+		if err := validateRunEdit(input.RunEdit); err != nil {
+			return SequenceExecutionResult{}, err
+		}
+	} else if input.Changes != nil || input.BaseModifiedUTC != "" {
+		return SequenceExecutionResult{}, errInvalidArgument
+	}
+	input.SequenceID = sequenceID
+	input.ExpectedRunID = expectedRunID
+	arguments, err := json.Marshal(input)
 	if err != nil {
 		return SequenceExecutionResult{}, fmt.Errorf("encode run-control intent: %w", err)
 	}
@@ -199,6 +235,7 @@ func controlSequence(ctx context.Context, instrumentation toolInstrumentation, c
 	if action == "stop" || action == "abort" || action == "stop_after_frame" {
 		kind = MutationInterrupt
 	}
+	var edited jsontext.Value
 	receipt, err := control.DispatchMutation(ctx, MutationRequest{
 		ControlID: input.ControlID, IntentID: input.IntentID, Operation: runToolName(action),
 		Arguments: arguments, Kind: kind, ExpectedRunID: expectedRunID,
@@ -220,6 +257,10 @@ func controlSequence(ctx context.Context, instrumentation toolInstrumentation, c
 		var result ara.Result
 		var dispatchErr error
 		switch action {
+		case "edit_fields":
+			edited, result, dispatchErr = client.EditRun(ctx, sequenceID, input.RunEdit, requestID(ctx))
+		case "skip_target":
+			result, dispatchErr = client.SkipTarget(ctx, sequenceID, requestID(ctx))
 		case "pause":
 			if input.AfterFrame {
 				result, dispatchErr = client.PauseAfterFrame(ctx, sequenceID, requestID(ctx))
@@ -236,7 +277,7 @@ func controlSequence(ctx context.Context, instrumentation toolInstrumentation, c
 			result, dispatchErr = client.AbortSequenceWithRequestID(ctx, sequenceID, requestID(ctx))
 		}
 		mutation := MutationReceipt{Outcome: result.Outcome, ReceiptID: result.ReceiptID, SequenceID: sequenceID}
-		if dispatchErr == nil && result.Outcome != ara.OutcomeAccepted {
+		if action != "edit_fields" && dispatchErr == nil && result.Outcome != ara.OutcomeAccepted {
 			mutation.Outcome, mutation.ErrorClass = ara.OutcomeUnknown, "invalid_upstream_response"
 			dispatchErr = errors.New("Ara run control returned a non-accepted response")
 		}
@@ -251,7 +292,9 @@ func controlSequence(ctx context.Context, instrumentation toolInstrumentation, c
 		}
 		return SequenceExecutionResult{}, sequenceMutationError(action+" sequence", receipt, err)
 	}
-	return executionResult(ctx, instrumentation, client, action, sequenceID, receipt), nil
+	out := executionResult(ctx, instrumentation, client, action, sequenceID, receipt)
+	out.Sequence = edited
+	return out, nil
 }
 
 func executionResult(ctx context.Context, instrumentation toolInstrumentation, client *ara.Client, action, sequenceID string, receipt MutationReceipt) SequenceExecutionResult {
@@ -272,6 +315,9 @@ func executionResult(ctx context.Context, instrumentation toolInstrumentation, c
 		fields = append(fields, "state_observation_error", result.StateObservationError)
 	}
 	level, message := slog.LevelInfo, "Ara sequence command accepted"
+	if receipt.Outcome == ara.OutcomeCompleted {
+		message = "Ara sequence edit completed"
+	}
 	if receipt.Outcome == ara.OutcomeUnknown {
 		level, message = slog.LevelWarn, "Ara sequence command outcome unknown"
 	}
@@ -633,4 +679,33 @@ func getAndObserveSequenceState(ctx context.Context, instrumentation toolInstrum
 	}
 	instrumentation.observations.observe(ctx, state)
 	return state, nil
+}
+
+func validateRunEdit(edit ara.RunEdit) error {
+	if _, err := time.Parse(time.RFC3339Nano, edit.BaseModifiedUTC); err != nil || (!strings.HasSuffix(edit.BaseModifiedUTC, "Z") && !strings.HasSuffix(edit.BaseModifiedUTC, "+00:00")) || len(edit.Changes) < 1 || len(edit.Changes) > 64 {
+		return fmt.Errorf("%w: supply a UTC revision and 1–64 changes", errInvalidArgument)
+	}
+	for _, c := range edit.Changes {
+		if c.Path == nil || len(c.Path) > 64 || strings.TrimSpace(c.Key) == "" || len(c.Key) > 128 || len(c.Value) == 0 || len(c.Value) > 4096 {
+			return errInvalidArgument
+		}
+		for _, i := range c.Path {
+			if i < 0 {
+				return errInvalidArgument
+			}
+		}
+		switch c.Target {
+		case "item":
+			if c.Index != nil {
+				return errInvalidArgument
+			}
+		case "condition", "trigger":
+			if c.Index == nil || *c.Index < 0 {
+				return errInvalidArgument
+			}
+		default:
+			return errInvalidArgument
+		}
+	}
+	return nil
 }

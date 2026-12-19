@@ -110,3 +110,16 @@ on the exact reviewed build. Flat sets and flips may finish first.
 `stop_sequence_after_frame` requests a deferred stop. Supply control, intent,
 sequence and expected run IDs. Check state after acceptance. Resume can
 restart tracking and guiding or slew back after a flip, or remain held.
+
+### Planning and live edits (Ara ec9c78a18)
+
+| Tool | Behavior |
+|---|---|
+| `get_sequence_plan` | Read the queued plan by sequence UUID, including calibration blocks and progress. Coordinates are J2000 degrees. |
+| `get_preflight_checklist` | Read today's equipment, storage, safety and alarm checks. Start still performs fresh checks. |
+| `skip_sequence_target` | Ask Ara to skip the rest of the current target. Observe state after acceptance. |
+| `update_sequence_run_fields` | Change settings on a live plan. **Ara persists the edit.** Supply the saved modified_utc as base_modified_utc and 1–64 changes with child-index path, target, key and JSON value. Conditions and triggers require an index. |
+
+The two mutations require control, intent, sequence and expected run IDs. Re-read
+the saved plan after a conflict. If persistence fails the live tree may already
+have changed. Reconcile before making another edit.

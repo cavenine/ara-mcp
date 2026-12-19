@@ -538,3 +538,56 @@ func testRunCommand(t *testing.T, tool, route string) {
 		t.Fatalf("calls %d, result %+v, error %v", calls.Load(), result, err)
 	}
 }
+
+func TestSequencePlan(t *testing.T) {
+	const id = "7db1118d-57d9-4657-9779-8e1e619b12c4"
+	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/api/v1/sequences/"+id+"/plan" {
+			t.Errorf("unexpected %s", r.URL.Path)
+		}
+		io.WriteString(w, `{"sequence_id":"`+id+`","run_id":null,"targets":[{"name":"Flats","calibration":true,"rows":[{"frames_done":2,"frames_total":5}]}]}`)
+	})
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_sequence_plan", Arguments: SequenceInput{SequenceID: id}})
+	if err != nil || result.IsError {
+		t.Fatalf("plan %v, %v", result, err)
+	}
+	b, _ := json.Marshal(result.StructuredContent)
+	if !bytes.Contains(b, []byte(`"frames_done":2`)) || !bytes.Contains(b, []byte(`"run_id":null`)) {
+		t.Fatalf("plan %s", b)
+	}
+}
+func TestSkipTarget(t *testing.T) { testRunCommand(t, "skip_sequence_target", "skip-target") }
+
+func TestEditFields(t *testing.T) {
+	const id = "7db1118d-57d9-4657-9779-8e1e619b12c4"
+	const run = "c216e1ba-1929-4c2a-9b14-a8da3777dd42"
+	for _, status := range []int{200, 409, 422, 500} {
+		var calls atomic.Int64
+		session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.Method + " " + r.URL.Path {
+			case "GET /api/v1/sequences/" + id + "/state":
+				io.WriteString(w, `{"sequence_id":"`+id+`","run_id":"`+run+`","state":"paused"}`)
+			case "POST /api/v1/sequences/" + id + "/run/fields":
+				calls.Add(1)
+				b, _ := io.ReadAll(r.Body)
+				if !bytes.Contains(b, []byte(`"base_modified_utc":"2026-12-01T01:00:00Z"`)) || !bytes.Contains(b, []byte(`"value":20`)) || bytes.Contains(b, []byte("control_id")) {
+					t.Errorf("edit body %s", b)
+				}
+				w.WriteHeader(status)
+				if status == 200 {
+					io.WriteString(w, `{"id":"`+id+`","name":"edited"}`)
+				}
+			default:
+				t.Errorf("unexpected %s", r.URL.Path)
+			}
+		})
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "update_sequence_run_fields", Arguments: json.RawMessage(`{"control_id":"control-01","intent_id":"fields-01","sequence_id":"` + id + `","expected_run_id":"` + run + `","base_modified_utc":"2026-12-01T01:00:00Z","changes":[{"target":"item","path":[1],"key":"ExposureTime","value":20}]}`)})
+		if err != nil || result.IsError != (status == 409 || status == 422) || calls.Load() != 1 {
+			t.Fatalf("status %d calls %d, result %+v, error %v", status, calls.Load(), result, err)
+		}
+		b, _ := json.Marshal(result.StructuredContent)
+		if status == 200 && !bytes.Contains(b, []byte("edited")) || status == 500 && !bytes.Contains(b, []byte("unknown")) {
+			t.Fatalf("result %s", b)
+		}
+	}
+}

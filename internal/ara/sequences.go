@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/http"
 )
@@ -200,4 +201,62 @@ func (c *Client) PauseAfterFrame(ctx context.Context, id, requestID string) (Res
 // StopAfterFrame requests a stop once the current frame is filed.
 func (c *Client) StopAfterFrame(ctx context.Context, id, requestID string) (Result, error) {
 	return c.sequenceRunControl(ctx, id, "stop-after-frame", requestID)
+}
+
+// SequencePlan reads the live tree or the saved plan before its first run.
+func (c *Client) SequencePlan(ctx context.Context, id, requestID string) (jsontext.Value, error) {
+	var body jsontext.Value
+	_, err := c.do(ctx, request{Method: http.MethodGet, Route: "/sequences/{id}/plan", PathParams: map[string]string{"id": id}, RequestID: requestID}, &body)
+	if err != nil {
+		return nil, err
+	}
+	var plan struct {
+		SequenceID string           `json:"sequence_id"`
+		Targets    []jsontext.Value `json:"targets"`
+	}
+	if json.Unmarshal(body, &plan) != nil || plan.SequenceID != id || plan.Targets == nil {
+		return nil, errors.New("invalid Ara plan")
+	}
+	return body, nil
+}
+
+// SkipTarget requests advancement past the active target.
+func (c *Client) SkipTarget(ctx context.Context, id, requestID string) (Result, error) {
+	return c.sequenceRunControl(ctx, id, "skip-target", requestID)
+}
+
+// RunFieldChange addresses a setting on an Ara sequence node.
+type RunFieldChange struct {
+	Path   []int32        `json:"path"`
+	Target string         `json:"target"`
+	Index  *int32         `json:"index,omitzero"`
+	Key    string         `json:"key"`
+	Value  jsontext.Value `json:"value"`
+}
+
+// RunEdit requires a saved revision to guard against concurrent plan changes.
+type RunEdit struct {
+	Changes         []RunFieldChange `json:"changes,omitempty"`
+	BaseModifiedUTC string           `json:"base_modified_utc,omitempty"`
+}
+
+// EditRun applies changes to the live tree and persists them through Ara.
+func (c *Client) EditRun(ctx context.Context, id string, edit RunEdit, requestID string) (jsontext.Value, Result, error) {
+	body, err := json.Marshal(edit)
+	if err != nil {
+		return nil, Result{Outcome: OutcomeFailed}, err
+	}
+	var response jsontext.Value
+	result, err := c.do(ctx, request{Method: http.MethodPost, Route: "/sequences/{id}/run/fields", PathParams: map[string]string{"id": id}, Body: body, RequestID: requestID}, &response)
+	if err != nil {
+		return nil, result, err
+	}
+	var saved struct {
+		ID string `json:"id"`
+	}
+	if result.Status != 200 || json.Unmarshal(response, &saved) != nil || saved.ID != id {
+		result.Outcome = OutcomeUnknown
+		return nil, result, errors.New("invalid edited sequence receipt")
+	}
+	return response, result, nil
 }

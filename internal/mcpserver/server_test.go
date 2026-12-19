@@ -77,8 +77,8 @@ func TestGetServerContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 20 {
-		t.Fatalf("discovered %d tools, want 20", len(tools.Tools))
+	if len(tools.Tools) != 22 {
+		t.Fatalf("discovered %d tools, want 22", len(tools.Tools))
 	}
 	toolNames := make(map[string]bool, len(tools.Tools))
 	for _, tool := range tools.Tools {
