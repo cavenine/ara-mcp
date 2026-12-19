@@ -559,6 +559,10 @@ mutation outcomes distinct; a returned tool-call span does not remain open all n
 
 ### T07 Manual equipment tools
 
+Emergency stop (#23) implemented against Ara ec9c78a18. Hardware-free emergency stop and replay tests
+verify partial failure, explicit false and absent fields across current and legacy
+responses. Live confirmation remains with T08.
+
 **Status:** Complete for the pinned Ara master source contract. Implemented camera,
 telescope, focuser, filter-wheel, guider, and emergency-stop actions through Ara's
 client and T04 dispatcher. Job/frame result readers remain T08; no live daemon or
@@ -1266,9 +1270,3 @@ Do not create empty decision, failure, deployment, or API documents in advance.
   before its task is marked complete.
 - When capabilities land, update the README and tool reference. This plan is the
   roadmap; it is not a substitute for accurate user-facing documentation.
-
-### T07 follow-up (#23)
-
-Implemented against Ara ec9c78a18. Hardware-free emergency stop and replay tests
-verify partial failure, explicit false and absent fields across current and legacy
-responses. Live confirmation remains with T08.
