@@ -54,6 +54,9 @@ the legacy parking contract only. On this build Ara stops the mount in place
 and reports `mount_stopped` and `cooler_off` alongside the common rung results.
 The adapter includes these fields and legacy `park_requested` only when supplied.
 Inspect `failed_rungs` and read equipment state before deciding what to do next.
+A concurrent trigger reports `already_in_progress` and an unknown outcome until the original stop can be reconciled.
+A valid report includes either `mount_stopped` or legacy `park_requested`, even when false.
+A missing or incomplete report leaves the stop outcome unknown. Check the rig before acting.
 
 | MCP tool | Ara route(s) | Input and result contract | Classification / evidence |
 | --- | --- | --- | --- |

@@ -7,6 +7,8 @@ and dated headings. No release has been published.
 ### Fixed
 
 - Preserve emergency stop mount and cooler results, including explicit false values. Report legacy parking requests only when Ara supplies them.
+- Report an unknown outcome without rung values when the synchronous stop report is missing or incomplete.
+- Keep concurrent emergency-stop results unknown through replay while the first stop runs.
 
 
 ### Added

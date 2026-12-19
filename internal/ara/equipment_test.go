@@ -113,7 +113,7 @@ func TestManualEquipmentRoutesUseAraContracts(t *testing.T) {
 		}},
 		{"emergency stop", func() error {
 			stop, result, err := client.EmergencyStopWithRequestID(t.Context(), "r1")
-			if err == nil && (result.Outcome != OutcomeCompleted || stop.RunsAborted != 1 || stop.ParkRequested == nil || !*stop.ParkRequested || stop.MountStopped != nil || stop.CoolerOff != nil) {
+			if err == nil && (result.Outcome != OutcomeCompleted || stop.RunsAborted == nil || *stop.RunsAborted != 1 || stop.ParkRequested == nil || !*stop.ParkRequested || stop.MountStopped != nil || stop.CoolerOff != nil) {
 				return errors.New("emergency stop response lost rung results")
 			}
 			return err

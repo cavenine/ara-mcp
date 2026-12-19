@@ -559,6 +559,9 @@ mutation outcomes distinct; a returned tool-call span does not remain open all n
 
 ### T07 Manual equipment tools
 
+Stop report validation passed the missing, partial and already-running MCP cases in
+`TestEmergencyStopRequiresRungReport` after the empty-response case failed.
+
 Emergency stop (#23) implemented against Ara ec9c78a18. Hardware-free emergency stop and replay tests
 verify partial failure, explicit false and absent fields across current and legacy
 responses. Live confirmation remains with T08.

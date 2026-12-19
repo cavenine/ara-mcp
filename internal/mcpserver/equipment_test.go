@@ -210,6 +210,52 @@ func TestGuiderActionsUseAraRoutesAndReturnAcceptance(t *testing.T) {
 	}
 }
 
+func TestEmergencyStopRequiresRungReport(t *testing.T) {
+	const busy = `{"already_in_progress":true,"runs_aborted":0,"exposure_aborted":false,"guiding_stopped":false,"mount_stopped":false,"cooler_off":false,"flat_panel_light_off":false,"failed_rungs":[]}`
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"no content", 204, ""},
+		{"empty", 200, ""},
+		{"null", 200, "null"},
+		{"missing flags", 200, `{"failed_rungs":[]}`},
+		{"missing mount result", 200, `{"already_in_progress":false,"runs_aborted":0,"exposure_aborted":false,"guiding_stopped":false,"flat_panel_light_off":false,"failed_rungs":[]}`},
+		{"accepted only", 202, busy},
+		{"already running", 200, busy},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls int
+			session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				w.WriteHeader(tc.status)
+				io.WriteString(w, tc.body)
+			})
+			for i := range 2 {
+				result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "emergency_stop", Arguments: json.RawMessage(`{"control_id":"control-01","intent_id":"stop-1"}`)})
+				if err != nil || result.IsError {
+					t.Fatalf("call %v: %v", result, err)
+				}
+				b, err := json.Marshal(result.StructuredContent)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.status == 200 && tc.body == busy {
+					if !strings.Contains(string(b), `"outcome":"unknown"`) || i == 0 && !strings.Contains(string(b), `"already_in_progress":true`) {
+						t.Fatal(string(b))
+					}
+				} else if !strings.Contains(string(b), `"outcome":"unknown"`) || !strings.Contains(string(b), `"error_class":"invalid_upstream_response"`) || strings.Contains(string(b), `"emergency_stop":`) {
+					t.Fatal(string(b))
+				}
+			}
+			if calls != 1 {
+				t.Fatalf("%d stop requests", calls)
+			}
+		})
+	}
+}
+
 func TestEmergencyStopReturnsAraRungsAndReplaysWithoutRedispatch(t *testing.T) {
 	var stops int
 	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {

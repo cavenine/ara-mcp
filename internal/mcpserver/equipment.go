@@ -188,7 +188,9 @@ func runEquipmentAction(ctx context.Context, instrumentation toolInstrumentation
 		case "emergency_stop":
 			var stop ara.EmergencyStopResult
 			stop, result, err = client.EmergencyStopWithRequestID(ctx, requestID(ctx))
-			output.EmergencyStop = &stop
+			if err == nil {
+				output.EmergencyStop = &stop
+			}
 		}
 		receipt := araMutationReceipt(result, err)
 		if err == nil && result.Outcome != ara.OutcomeAccepted && operation != "emergency_stop" {
