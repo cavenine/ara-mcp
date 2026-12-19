@@ -12,6 +12,7 @@ import (
 
 // ExposureRequest contains the fields accepted by Ara's camera exposure route.
 type ExposureRequest struct {
+	ImageType    string  `json:"image_type,omitempty"`
 	ExposureSec  float64 `json:"exposure_sec"`
 	Gain         *int    `json:"gain"`
 	BinX         int     `json:"bin_x"`

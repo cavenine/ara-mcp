@@ -211,11 +211,8 @@ func controlSequence(ctx context.Context, instrumentation toolInstrumentation, c
 		return SequenceExecutionResult{}, fmt.Errorf("%w: expected_run_id must be an Ara run UUID", errInvalidArgument)
 	}
 	if input.AfterFrame {
-		control.mu.Lock()
-		sha := control.identity.daemonGitSHA
-		control.mu.Unlock()
 		// Older servers silently accept a pause body without honoring after_frame.
-		if action != "pause" || sha != "ec9c78a18c88629bcdbca36e9345b2766b322574" {
+		if action != "pause" || !control.reviewedAra() {
 			return SequenceExecutionResult{}, fmt.Errorf("%w: after_frame requires pause on verified Ara ec9c78a18", errUnsupportedEquipment)
 		}
 	}

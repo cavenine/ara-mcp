@@ -337,6 +337,8 @@ const dashboardScript = `
     if(event.failed_instruction_index!==undefined)details.push("failed item "+event.failed_instruction_index+(event.failed_instruction_name?" · "+event.failed_instruction_name:""));
     else if(event.failed_instruction_name)details.push("failed item "+event.failed_instruction_name);
     if(event.failure_reason)details.push(event.failure_reason);
+    if(event.end_night)details.push([event.end_night.step,event.end_night.step_state,event.end_night.detail].filter(Boolean).join(" "));
+    if(event.manual_swap?.pending_slot!==undefined)details.push("Waiting for filter "+(event.manual_swap.pending_name??event.manual_swap.pending_slot));
     if(event.mount_limit)details.push(event.mount_limit.limit+" / "+event.mount_limit.detail);
     if(event.reason_code)details.push(event.reason_code);
     if(event.reason_text)details.push(event.reason_text);

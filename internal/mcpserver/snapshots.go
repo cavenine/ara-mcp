@@ -27,4 +27,6 @@ func registerSnapshots(server *mcp.Server, instrumentation toolInstrumentation, 
 		})
 	}
 	register("get_preflight_checklist", "Read today's Ara readiness checks, warnings, UTC flip estimates and site-local unattended window. Start checks still apply.", client.PreflightChecklist)
+	register("get_mount_verification", "Read plate-solve availability and camera choice without moving or syncing the mount.", client.MountVerification)
+	register("get_end_night_status", "Read end-of-night steps and cancellation status.", client.EndNightStatus)
 }

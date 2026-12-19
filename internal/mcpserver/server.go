@@ -139,6 +139,7 @@ func New(options Options) (*mcp.Server, error) {
 	registerSequenceExecutionTools(server, instrumentation, options.Ara, options.Control)
 	registerManualEquipmentTools(server, instrumentation, options.Ara, options.Control)
 	if options.Control != nil {
+		registerRigTools(server, instrumentation, options.Ara, options.Control)
 		addTool(server, instrumentation, &mcp.Tool{
 			Name: "get_recent_ara_events", Description: "Read bounded events from this adapter-owned Ara socket, including exposure, guider, autofocus, sequence, equipment, and fault context where Ara supplies it. Outside control no new events arrive; reconcile gaps with state tools.",
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},

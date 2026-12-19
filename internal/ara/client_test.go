@@ -1309,3 +1309,9 @@ func TestMountLimit(t *testing.T) {
 func TestGuideCompletion(t *testing.T) {
 	checkEvent(t, `{"type":"guider.operation_complete","seq":23,"payload":{"operation_id":"op-1","operation":"guider.start","ok":false,"error":"failed token=secret"}}`, "op-1", "guider.start", `"ok":false`, "redacted")
 }
+func TestEndNightProgress(t *testing.T) {
+	checkEvent(t, `{"type":"end_night.progress","seq":24,"payload":{"state":"running","step":"park","step_state":"failed","detail":"park refused","cancellable":true}}`, "park refused", "failed", "cancellable")
+}
+func TestManualSwap(t *testing.T) {
+	checkEvent(t, `{"type":"equipment.filter_wheel.manual_swap","seq":25,"payload":{"pending_slot":0,"pending_name":"Ha","current_slot":1,"current_name":"R"}}`, `"pending_slot":0`, "Ha", "current_name")
+}

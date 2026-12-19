@@ -131,3 +131,27 @@ For guiding start, stop and dither, pass the returned mutation.receipt_id as
 on the matching guider.operation_complete event. Missing events, stale data
 and replay gaps leave completion unknown. Check guider status separately.
 A completed run with reason_code instruction_failed had failed steps.
+
+### Ara equipment snapshots (ec9c78a18)
+
+- `get_mount_verification` — Read plate-solve availability and camera choice without moving or syncing the mount.
+
+### Additional rig commands (ec9c78a18)
+
+All require control and a unique intent per logical action. HTTP 202 means
+accepted. Check status before assuming that equipment has stopped.
+
+- `verify_mount_position` — Take a plate solve and inspect the outcome. Ara can restore trust on agreement. No implicit sync.
+- `halt_focuser` — Interrupt focuser motion. Read device state to confirm the halt.
+- `halt_rotator` — Interrupt rotator motion. Check device state after acceptance.
+- `get_end_night_status` — Read end-of-night steps and cancellation status.
+- `cancel_end_night` — Request cancellation at the next step boundary. Already completed actions stay in effect.
+- `cancel_filter_swap` — Cancel the pending manual filter prompt without reporting a physical installation.
+- `end_night` — Finish an idle session. Choose leave (stop tracking in place), home or park. Ara stops guiding, disconnects devices and warms the cooler. Host shutdown and restart are disabled. Check progress and final steps via `get_end_night_status`.
+- `confirm_installed_filter` — Report the zero-based position after the operator confirms installation. Requires operator_confirmed=true. Can release a waiting run.
+- `set_tracking_rate` — Choose Sidereal, Lunar, Solar or King from advertised rates.
+- `set_dome_follow` — Set enabled to control automatic dome movement.
+
+`capture_exposure` also accepts image_type LIGHT, DARK, BIAS, FLAT or DARKFLAT.
+Non-light types require the exact reviewed build because older servers may
+silently take a light exposure. The default stays LIGHT.

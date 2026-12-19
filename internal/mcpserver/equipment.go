@@ -24,6 +24,7 @@ var (
 )
 
 type equipmentInput struct {
+	ImageType           string   `json:"image_type,omitempty"`
 	ControlID           string   `json:"control_id"`
 	IntentID            string   `json:"intent_id"`
 	ExposureSec         float64  `json:"exposure_sec,omitempty"`
@@ -95,6 +96,7 @@ func registerManualEquipmentTools(server *mcp.Server, instrumentation toolInstru
 		})
 	}
 	register("capture_exposure", "Start a camera exposure (seconds). Ara returns a frame ID when capture is accepted; inspect that frame separately to confirm persistence.", "camera", map[string]*jsonschema.Schema{
+		"image_type":   stringSchema("Optional LIGHT (default), DARK, BIAS, FLAT or DARKFLAT. Non-light types require verified Ara ec9c78a18."),
 		"exposure_sec": {Type: "number", Description: "Exposure duration in seconds; checked against camera limits"},
 		"gain":         {Type: "integer", Description: "Optional camera gain; checked against camera limits"},
 		"bin_x":        {Type: "integer", Description: "Horizontal binning; defaults to 1"}, "bin_y": {Type: "integer", Description: "Vertical binning; defaults to 1"},
@@ -129,6 +131,9 @@ func runEquipmentAction(ctx context.Context, instrumentation toolInstrumentation
 	if err := validateEquipmentInput(operation, &input); err != nil {
 		return EquipmentActionResult{}, fmt.Errorf("%w: %w", errInvalidArgument, err)
 	}
+	if input.ImageType != "" && input.ImageType != "LIGHT" && !control.reviewedAra() {
+		return EquipmentActionResult{}, fmt.Errorf("%w: non-light frame type requires verified Ara ec9c78a18", errUnsupportedEquipment)
+	}
 	arguments, err := json.Marshal(struct {
 		Device string         `json:"device"`
 		Input  equipmentInput `json:"input"`
@@ -158,7 +163,7 @@ func runEquipmentAction(ctx context.Context, instrumentation toolInstrumentation
 		switch operation {
 		case "capture_exposure":
 			output.Frame, result, err = client.StartExposureWithRequestID(ctx, ara.ExposureRequest{
-				ExposureSec: input.ExposureSec, Gain: input.Gain, BinX: equipmentBin(input.BinX), BinY: equipmentBin(input.BinY),
+				ImageType: input.ImageType, ExposureSec: input.ExposureSec, Gain: input.Gain, BinX: equipmentBin(input.BinX), BinY: equipmentBin(input.BinY),
 				OffsetX: input.OffsetX, OffsetY: input.OffsetY, Width: input.Width, Height: input.Height,
 				FilterName: input.FilterName, CameraOffset: input.CameraOffset,
 			}, requestID(ctx))
@@ -258,6 +263,12 @@ func logEquipmentAction(ctx context.Context, instrumentation toolInstrumentation
 func validateEquipmentInput(operation string, input *equipmentInput) error {
 	switch operation {
 	case "capture_exposure":
+		input.ImageType = strings.ToUpper(input.ImageType)
+		switch input.ImageType {
+		case "", "LIGHT", "DARK", "BIAS", "FLAT", "DARKFLAT":
+		default:
+			return errInvalidArgument
+		}
 		if !finite(input.ExposureSec) || input.ExposureSec <= 0 || invalidOptionalPositive(input.BinX) || invalidOptionalPositive(input.BinY) ||
 			invalidOptionalNonnegative(input.Gain) || invalidOptionalNonnegative(input.OffsetX) || invalidOptionalNonnegative(input.OffsetY) ||
 			invalidOptionalPositive(input.Width) || invalidOptionalPositive(input.Height) || invalidOptionalNonnegative(input.CameraOffset) {

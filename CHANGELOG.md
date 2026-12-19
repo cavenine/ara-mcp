@@ -6,6 +6,8 @@ and dated headings. No release has been published.
 ## Unreleased
 
 ### Added
+- Add controlled mount verification, end-of-night routines, filter confirmations, frame types, equipment halts, tracking rates and dome following.
+
 - Surface run failure reasons, flip and mount holds, and match guider completion events by operation ID.
 
 - Read sequence plans and daily checklists, skip targets and edit live sequence settings with revision checks.

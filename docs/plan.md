@@ -1284,3 +1284,10 @@ Do not create empty decision, failure, deployment, or API documents in advance.
 Implemented for Ara ec9c78a18. Mock socket, SDK and terminal observation tests
 cover sequence reasons, mount limits, guide operation correlation, replay
 deduplication and missing events. Live event validation remains pending.
+
+### T07 equipment follow-up (#26, #32–34)
+
+Implemented against Ara ec9c78a18. Mock SDK and socket checks cover mount
+verification, end-of-night power exclusions, manual swaps, halt routes,
+tracking and dome controls, receipt replay and manual dark frames.
+Live verification remains pending. End Night requires no active sequence.
