@@ -357,6 +357,7 @@ POST /sequences/{id}/pause accepts {"after_frame":true} on the reviewed
 build. Older handlers may silently ignore the body, so the adapter requires the
 exact reviewed daemon SHA for this option. POST /sequences/{id}/stop-after-frame
 is a separate interrupt route. Both require an expected run and return 202.
+Bodyless controls send Content-Length zero. A chunked empty pause can return HTTP 415.
 A plain pause can discard the current exposure. Recovery on resume may move the
 mount and restart guiding even with optional recenter and refocus disabled.
 

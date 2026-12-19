@@ -31,15 +31,18 @@ func (c *Client) ResolveTarget(ctx context.Context, name, id string) (jsontext.V
 // StorageCounts deliberately excludes filesystem paths.
 type StorageCounts struct {
 	Readable  bool   `json:"readable"`
-	Frames    int    `json:"frames"`
+	Frames    *int   `json:"frames"`
 	Newest    string `json:"newest_frame_utc,omitempty"`
-	NotCopied int    `json:"frames_not_copied"`
+	NotCopied *int   `json:"frames_not_copied"`
 }
 
 // StorageContents asks Ara for counts on one drive.
 func (c *Client) StorageContents(ctx context.Context, uuid, id string) (StorageCounts, error) {
 	var counts StorageCounts
 	_, err := c.do(ctx, request{Method: http.MethodGet, Route: "/storage/contents", Query: map[string][]string{"uuid": {uuid}}, RequestID: id}, &counts)
+	if err == nil && counts.Readable && (counts.Frames == nil || counts.NotCopied == nil || *counts.Frames < 0 || *counts.NotCopied < 0) {
+		return StorageCounts{}, &RequestError{Class: "decode", Outcome: OutcomeFailed, cause: errors.New("invalid storage counts")}
+	}
 	return counts, err
 }
 
@@ -65,7 +68,7 @@ func (c *Client) SolverAdvice(ctx context.Context, id string) (jsontext.Value, R
 
 // Album selects non-identifying imaging metadata without local paths or profile IDs.
 type Album struct {
-	Total  int          `json:"total_lights"`
+	Total  *int         `json:"total_lights"`
 	Frames []AlbumFrame `json:"frames"`
 }
 
@@ -91,6 +94,9 @@ func (c *Client) AlbumFrames(ctx context.Context, since, id string) (Album, erro
 	}
 	if len(album.Frames) > 500 {
 		return Album{}, errors.New("more than 500 frames, use a later since time")
+	}
+	if album.Frames == nil || album.Total == nil || *album.Total < len(album.Frames) {
+		return Album{}, &RequestError{Class: "decode", Outcome: OutcomeFailed, cause: errors.New("invalid album counts")}
 	}
 	return album, nil
 }

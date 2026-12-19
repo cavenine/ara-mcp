@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -63,7 +64,7 @@ func TestGetSequenceStateReturnsAraObservation(t *testing.T) {
 func TestStartSequencePreflightsAndReturnsAcceptedState(t *testing.T) {
 	const (
 		sequenceID = "7db1118d-57d9-4657-9779-8e1e619b12c4"
-		body       = `{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Items":{"$values":[{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ExposureTime":30}]}}`
+		body       = `{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Items":{"$values":[{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ErrorBehavior":2,"ExposureTime":30}]}}`
 		detail     = `{"id":"` + sequenceID + `","body":` + body + `}`
 	)
 	var starts atomic.Int64
@@ -198,7 +199,7 @@ func TestRunControlRejectsStaleRunIDBeforeDispatch(t *testing.T) {
 func TestStartSequenceRejectsDisconnectedCameraAndActiveOtherRun(t *testing.T) {
 	const (
 		sequenceID = "7db1118d-57d9-4657-9779-8e1e619b12c4"
-		body       = `{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Items":{"$values":[{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ExposureTime":30}]}}`
+		body       = `{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Items":{"$values":[{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ErrorBehavior":2,"ExposureTime":30}]}}`
 	)
 	for _, test := range []struct {
 		name         string
@@ -256,7 +257,7 @@ func TestStartSequenceRejectsFilterSlotMismatch(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			body := fmt.Sprintf(`{"schemaVersion":"openastroara-sequence-v1","$type":"%s","Items":{"$values":[{"$type":"%s","Filter":{"_name":%q,"_position":%d}},{"$type":"%s","ExposureTime":30}]}}`,
+			body := fmt.Sprintf(`{"schemaVersion":"openastroara-sequence-v1","$type":"%s","Items":{"$values":[{"$type":"%s","Filter":{"_name":%q,"_position":%d}},{"$type":"%s","ErrorBehavior":2,"ExposureTime":30}]}}`,
 				sequentialContainerType, switchFilterType, test.filterName, test.position, takeExposureType)
 			var starts atomic.Int64
 			session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
@@ -297,7 +298,7 @@ func TestStartSequenceRejectsFilterSlotMismatch(t *testing.T) {
 func TestStartSequenceRejectsCameraCapabilityMismatches(t *testing.T) {
 	const (
 		sequenceID = "7db1118d-57d9-4657-9779-8e1e619b12c4"
-		body       = `{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Items":{"$values":[{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ExposureTime":30,"Binning":{"X":1,"Y":1},"Gain":-1,"Offset":-1}]}}`
+		body       = `{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Items":{"$values":[{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ErrorBehavior":2,"ExposureTime":30,"Binning":{"X":1,"Y":1},"Gain":-1,"Offset":-1}]}}`
 	)
 	tests := []struct {
 		name         string
@@ -349,30 +350,41 @@ func TestStartSequenceRejectsContinueOnErrorBeforeDispatch(t *testing.T) {
 		sequenceID = "7db1118d-57d9-4657-9779-8e1e619b12c4"
 		body       = `{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Items":{"$values":[{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ExposureTime":0.1,"ContinueOnError":true}]}}`
 	)
-	var starts atomic.Int64
-	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/sequences/"+sequenceID:
-			_, _ = io.WriteString(w, `{"id":"`+sequenceID+`","body":`+body+`}`)
-		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/sequences/validate":
-			_, _ = io.WriteString(w, `{"valid":true}`)
-		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/sequences/"+sequenceID+"/start":
-			starts.Add(1)
-			w.WriteHeader(http.StatusAccepted)
-		default:
-			t.Errorf("unexpected Ara request: %s %s", r.Method, r.URL.Path)
-			http.NotFound(w, r)
-		}
-	})
-	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{
-		Name:      "start_sequence",
-		Arguments: json.RawMessage(`{"control_id":"control-01","intent_id":"continue-error-01","sequence_id":"` + sequenceID + `"}`),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !result.IsError || starts.Load() != 0 {
-		t.Fatalf("start result = %#v, start dispatches = %d; want ContinueOnError preflight rejection", result, starts.Load())
+	for _, policy := range []string{"legacy", "", `,"ErrorBehavior":0`, `,"ErrorBehavior":"ContinueOnError"`, `,"ErrorBehavior":2,"errorBehavior":0`} {
+		t.Run(policy, func(t *testing.T) {
+			saved := body
+			if policy != "legacy" {
+				saved = strings.Replace(strings.Replace(body, takeExposureType, araTakeExposureType, 1), `,"ContinueOnError":true`, policy, 1)
+				if validateSupportedSequenceBody(jsontext.Value(saved)) == nil {
+					t.Error("allowed unsafe native exposure")
+				}
+			}
+			var starts atomic.Int64
+			session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodGet && r.URL.Path == "/api/v1/sequences/"+sequenceID:
+					_, _ = io.WriteString(w, `{"id":"`+sequenceID+`","body":`+saved+`}`)
+				case r.Method == http.MethodPost && r.URL.Path == "/api/v1/sequences/validate":
+					_, _ = io.WriteString(w, `{"valid":true}`)
+				case r.Method == http.MethodPost && r.URL.Path == "/api/v1/sequences/"+sequenceID+"/start":
+					starts.Add(1)
+					w.WriteHeader(http.StatusAccepted)
+				default:
+					t.Errorf("unexpected Ara request: %s %s", r.Method, r.URL.Path)
+					http.NotFound(w, r)
+				}
+			})
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{
+				Name:      "start_sequence",
+				Arguments: json.RawMessage(`{"control_id":"control-01","intent_id":"continue-error-01","sequence_id":"` + sequenceID + `"}`),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !result.IsError || starts.Load() != 0 {
+				t.Fatalf("start result = %#v, start dispatches = %d; want ContinueOnError preflight rejection", result, starts.Load())
+			}
+		})
 	}
 }
 
@@ -439,7 +451,7 @@ func TestStartSequenceReturnsUnknownWithoutRetryingAmbiguousResponse(t *testing.
 	const (
 		sequenceID = "7db1118d-57d9-4657-9779-8e1e619b12c4"
 		runID      = "c216e1ba-1929-4c2a-9b14-a8da3777dd42"
-		body       = `{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Items":{"$values":[{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ExposureTime":30}]}}`
+		body       = `{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Items":{"$values":[{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ErrorBehavior":2,"ExposureTime":30}]}}`
 	)
 	var starts atomic.Int64
 	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
@@ -561,12 +573,31 @@ func TestSkipTarget(t *testing.T) { testRunCommand(t, "skip_sequence_target", "s
 func TestEditFields(t *testing.T) {
 	const id = "7db1118d-57d9-4657-9779-8e1e619b12c4"
 	const run = "c216e1ba-1929-4c2a-9b14-a8da3777dd42"
-	for _, status := range []int{200, 409, 422, 500} {
+	const valid = `{"id":"` + id + `","name":"edited","body":{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Items":{"$values":[{"$type":"OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure, OpenAstroAra.Sequencer","ExposureTime":20,"ImageType":"LIGHT","ErrorBehavior":2}]}},"modified_utc":"2026-12-01T01:01:00Z"}`
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   string
+	}{
+		{200, valid, "edited"},
+		{200, strings.Replace(valid, `"ExposureTime":20`, `"ExposureTime":40`, 1), "unknown"},
+		{200, strings.Replace(valid, `"$values":[`, `"$values":[{},`, 1), "unknown"},
+		{200, `{"id":"` + id + `","body":{"schemaVersion":"openastroara-sequence-v1","$type":"Container"},"modified_utc":"2026-12-01T01:01:00Z"}`, "unknown"},
+		{200, `{"id":"` + id + `","body":{},"modified_utc":"2026-12-01T01:01:00Z"}`, "unknown"},
+		{200, `{"id":"` + id + `","body":{"Items":[]}}`, "unknown"},
+		{200, `{"id":"` + id + `","modified_utc":"2026-12-01T01:01:00Z"}`, "unknown"},
+		{409, "", ""}, {422, "", ""}, {500, "", "unknown"},
+	} {
+		status := tc.status
 		var calls atomic.Int64
-		session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+		session, _ := sequenceSessionAt(t, "ec9c78a18c88629bcdbca36e9345b2766b322574", func(w http.ResponseWriter, r *http.Request) {
 			switch r.Method + " " + r.URL.Path {
 			case "GET /api/v1/sequences/" + id + "/state":
 				io.WriteString(w, `{"sequence_id":"`+id+`","run_id":"`+run+`","state":"paused"}`)
+			case "GET /api/v1/equipment/camera":
+				io.WriteString(w, simulatedCameraStatus)
+			case "POST /api/v1/sequences/" + id + "/pause":
+				w.WriteHeader(http.StatusAccepted)
 			case "POST /api/v1/sequences/" + id + "/run/fields":
 				calls.Add(1)
 				b, _ := io.ReadAll(r.Body)
@@ -575,18 +606,39 @@ func TestEditFields(t *testing.T) {
 				}
 				w.WriteHeader(status)
 				if status == 200 {
-					io.WriteString(w, `{"id":"`+id+`","name":"edited"}`)
+					io.WriteString(w, tc.body)
 				}
 			default:
 				t.Errorf("unexpected %s", r.URL.Path)
 			}
 		})
-		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "update_sequence_run_fields", Arguments: json.RawMessage(`{"control_id":"control-01","intent_id":"fields-01","sequence_id":"` + id + `","expected_run_id":"` + run + `","base_modified_utc":"2026-12-01T01:00:00Z","changes":[{"target":"item","path":[1],"key":"ExposureTime","value":20}]}`)})
+		paused, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "pause_sequence", Arguments: map[string]string{"control_id": "control-01", "intent_id": "hold-01", "sequence_id": id, "expected_run_id": run}})
+		if err != nil || paused.IsError {
+			t.Fatalf("pause %v %v", paused, err)
+		}
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "update_sequence_run_fields", Arguments: json.RawMessage(`{"control_id":"control-01","confirm_rewrite":true,"intent_id":"fields-01","sequence_id":"` + id + `","expected_run_id":"` + run + `","base_modified_utc":"2026-12-01T01:00:00Z","changes":[{"target":"item","path":[0],"key":"ExposureTime","value":20},{"target":"item","path":[0],"key":"ImageType","value":"LIGHT"}]}`)})
 		if err != nil || result.IsError != (status == 409 || status == 422) || calls.Load() != 1 {
 			t.Fatalf("status %d calls %d, result %+v, error %v", status, calls.Load(), result, err)
 		}
 		b, _ := json.Marshal(result.StructuredContent)
-		if status == 200 && !bytes.Contains(b, []byte("edited")) || status == 500 && !bytes.Contains(b, []byte("unknown")) {
+		if tc.want == "edited" {
+			var out struct {
+				Sequence struct {
+					Body json.RawMessage `json:"body"`
+				} `json:"sequence"`
+			}
+			if err := json.Unmarshal(b, &out); err != nil {
+				t.Fatal(err)
+			}
+			if err := validateSupportedSequenceBody(jsontext.Value(out.Sequence.Body)); err != nil {
+				t.Fatalf("cannot restart edited body: %v", err)
+			}
+			requirements, err := sequenceRequirements(jsontext.Value(out.Sequence.Body))
+			if err != nil || len(requirements.Exposures) != 1 || requirements.Exposures[0].Exposure != 20 {
+				t.Fatalf("edited requirements: %+v %v", requirements, err)
+			}
+		}
+		if !bytes.Contains(b, []byte(tc.want)) {
 			t.Fatalf("result %s", b)
 		}
 	}
@@ -599,11 +651,11 @@ func TestResumeAcceptedStillHeld(t *testing.T) {
 	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/v1/sequences/" + id + "/state":
-			reason := "tracking_lost"
+			detail := `"reason_code":"tracking_lost"`
 			if posted.Load() {
-				reason = "meridian_refused"
+				detail = `"reason_code":null,"current_instruction_description":"Conditions are unsafe, so the mount stays parked. Press Resume when it is safe"`
 			}
-			fmt.Fprintf(w, `{"sequence_id":%q,"run_id":%q,"state":"paused","reason_code":%q}`, id, run, reason)
+			fmt.Fprintf(w, `{"sequence_id":%q,"run_id":%q,"state":"paused",%s}`, id, run, detail)
 		case "POST /api/v1/sequences/" + id + "/resume":
 			if posted.Swap(true) {
 				t.Error("repeated resume")
@@ -618,7 +670,122 @@ func TestResumeAcceptedStillHeld(t *testing.T) {
 		t.Fatalf("resume %v, %v", result, err)
 	}
 	b, err := json.Marshal(result.StructuredContent)
-	if err != nil || !bytes.Contains(b, []byte(`"outcome":"accepted"`)) || !bytes.Contains(b, []byte(`"state":"paused"`)) || !bytes.Contains(b, []byte(`"reason_code":"meridian_refused"`)) {
+	if err != nil || !bytes.Contains(b, []byte(`"outcome":"accepted"`)) || !bytes.Contains(b, []byte(`"state":"paused"`)) || bytes.Contains(b, []byte("tracking_lost")) || !bytes.Contains(b, []byte(`"current_instruction_description":"Conditions are unsafe`)) {
 		t.Fatalf("resume observation %s %v", b, err)
+	}
+}
+
+func TestUnsafeRunEdit(t *testing.T) {
+	const id = "7db1118d-57d9-4657-9779-8e1e619b12c4"
+	const run = "c216e1ba-1929-4c2a-9b14-a8da3777dd42"
+	for key, value := range map[string]any{"DeferredPause": 20, "DaemonPause": 20, "RunningSingle": 20, "RunningBatch": 20, "NoConsent": 20, "MaxExposure": 120, "FrameCount": 0, "ImageType": "light", "Filter": map[string]any{"_position": 0, "_name": "Ha"}, "Attempts": 3, "Iterations": 1000000, "MinExposureSec": 0, "MaxExposureSec": 600, "Name": "rename", "ErrorBehavior": "ContinueOnError", "ContinueOnError": true, "ExposureTime": 600, "Gain": 5, "Offset": 8, "Binning": map[string]int{"X": 1, "Y": 1, "x": 5}} {
+		t.Run(key, func(t *testing.T) {
+			sha := "ec9c78a18c88629bcdbca36e9345b2766b322574"
+			consent := key != "NoConsent"
+			if !consent {
+				key = "ExposureTime"
+			}
+			if key == "Name" {
+				key, value = "ExposureTime", 20
+				sha = "unverified"
+			}
+			changes := []map[string]any{{"path": []int{0}, "target": "item", "key": key, "value": value}}
+			state := "paused"
+			if key == "DeferredPause" {
+				state = "running"
+				changes[0]["key"] = "ExposureTime"
+			}
+			if key == "DaemonPause" {
+				changes[0]["key"] = "ExposureTime"
+			}
+			if key == "RunningBatch" || key == "RunningSingle" {
+				state = "running"
+				changes[0]["key"] = "ExposureTime"
+			}
+			if key == "RunningBatch" {
+				changes[0]["key"] = "ExposureTime"
+				changes = append(changes, map[string]any{"path": []int{1}, "target": "item", "key": "ImageType", "value": "LIGHT"})
+			}
+			session, _ := sequenceSessionAt(t, sha, func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "GET /api/v1/sequences/" + id + "/state":
+					io.WriteString(w, `{"sequence_id":"`+id+`","run_id":"`+run+`","state":"`+state+`"}`)
+				case "POST /api/v1/sequences/" + id + "/pause":
+					state = "paused"
+					w.WriteHeader(202)
+				case "GET /api/v1/equipment/camera":
+					io.WriteString(w, strings.Replace(simulatedCameraStatus, "3600", "60", 1))
+				default:
+					t.Errorf("unexpected %s %s", r.Method, r.URL)
+				}
+			})
+			if key != "DaemonPause" && key != "RunningBatch" && key != "RunningSingle" {
+				res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "pause_sequence", Arguments: map[string]any{"control_id": "control-01", "intent_id": "wait-01", "sequence_id": id, "expected_run_id": run, "after_frame": key == "DeferredPause"}})
+				if err != nil || res.IsError {
+					t.Fatalf("pause %v %v", res, err)
+				}
+			}
+			res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "update_sequence_run_fields", Arguments: map[string]any{
+				"sequence_id": id, "expected_run_id": run, "control_id": "control-01", "intent_id": "fields-01", "confirm_rewrite": consent, "base_modified_utc": "2026-12-01T01:00:00Z",
+				"changes": changes,
+			}})
+			if err != nil || !res.IsError {
+				t.Fatalf("edit error %v, %v", res, err)
+			}
+		})
+	}
+}
+
+func TestRejectDarkFlatShutter(t *testing.T) {
+	if err := validateTakeExposure(map[string]jsontext.Value{"ExposureTime": jsontext.Value("1"), "ImageType": jsontext.Value(`"DARKFLAT"`)}); err != nil {
+		t.Fatal(err)
+	}
+	if validSequenceImageType(jsontext.Value(`"DARKFLAT"`)) {
+		t.Fatal("Ara opens the shutter for DARKFLAT")
+	}
+}
+
+func TestSavedExposureFieldCase(t *testing.T) {
+	for _, extra := range []string{`"imageType":"DARKFLAT"`, `"exposureTime":9000`, `"Binning":{"X":1,"Y":1,"x":0}`} {
+		body := jsontext.Value(`{"schemaVersion":"openastroara-sequence-v1","$type":"` + sequentialContainerType + `","Items":{"$values":[{"$type":"` + araTakeExposureType + `","ExposureTime":20,"ErrorBehavior":2,` + extra + `}]}}`)
+		if validateSupportedSequenceBody(body) == nil {
+			t.Errorf("accepted %s", extra)
+		}
+	}
+}
+
+func TestExposurePolicyRoundTrip(t *testing.T) {
+	for _, typ := range []string{takeExposureType, araTakeExposureType} {
+		for policy, want := range map[string]bool{"": false, `,"ErrorBehavior":0`: false, `,"ErrorBehavior":2`: true} {
+			body := jsontext.Value(`{"schemaVersion":"openastroara-sequence-v1","$type":"` + sequentialContainerType + `","Items":{"$values":[{"$type":"` + typ + `","ExposureTime":20` + policy + `}]}}`)
+			if err := validateSupportedSequenceBody(body); (err == nil) != want {
+				t.Errorf("%s policy %s: %v", typ, policy, err)
+			}
+		}
+	}
+}
+
+func TestSavedFilterReference(t *testing.T) {
+	body := jsontext.Value(`{"schemaVersion":"openastroara-sequence-v1","$type":"` + sequentialContainerType + `","Items":{"$values":[{"$type":"` + switchFilterType + `","Filter":{"$id":"4","_name":"L","_position":1}},{"$type":"` + switchFilterType + `","Filter":{"$ref":"4"}},{"$type":"` + araTakeExposureType + `","ErrorBehavior":2,"ExposureTime":1}]}}`)
+	if err := validateSupportedSequenceBody(body); err != nil {
+		t.Fatal(err)
+	}
+	req, err := sequenceRequirements(body)
+	if err != nil || len(req.Filters) != 2 || req.Filters[1].Name != "L" || req.Filters[1].Position != 1 {
+		t.Fatal(req, err)
+	}
+	for _, bad := range []string{`"$ref":"5"`, `"$ref":"4","_position":0`, `"$id":"4","_name":"R","_position":2`} {
+		if validateSupportedSequenceBody(jsontext.Value(strings.Replace(string(body), `"$ref":"4"`, bad, 1))) == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}
+
+func TestSavedContainerAliases(t *testing.T) {
+	for _, extra := range []string{`"items":[{"$type":"` + araTakeExposureType + `","ErrorBehavior":0,"ExposureTime":600}]`, `"conditions":[]`, `"triggers":[]`, `"Conditions":[{"$type":"` + loopConditionType + `","Iterations":1,"iterations":9000}]`} {
+		body := jsontext.Value(`{"schemaVersion":"openastroara-sequence-v1","$type":"` + sequentialContainerType + `","Items":{"$values":[{"$type":"` + araTakeExposureType + `","ExposureTime":1,"ErrorBehavior":2}]},` + extra + `}`)
+		if validateSupportedSequenceBody(body) == nil {
+			t.Errorf("accepted %s", extra)
+		}
 	}
 }

@@ -612,15 +612,27 @@ remain outstanding under O1/T10.
 
 ### T04–T07 compatibility (#24–27)
 
+TestTargetedStopBlocksReplacementStart reproduced a start during session
+verification and passed after interlocking starts with targeted interrupts.
+
+TestCapacityRecovery detected a premature reconnect with the delay removed
+and passed with a one-second Retry-After inside the recovery window.
+
+The pause, stop and abort framing test failed with chunked empty requests and
+passed with explicit zero-length POSTs in TestSequenceExecutionRequests.
+
 Hardware-free tests against Ara ec9c78a18 contracts cover frame controls,
 mount trust, 4xx refusals and capacity backoff. The trusted-mount refusal is covered in the December T08 check.
 Successful solve verification still needs a suitable rig.
 
 ### T06 planning follow-up (#29, #30)
 
+TestUnsafeRunEdit reproduced invalid camera and error policy writes. TestEditFields
+reproduced incomplete saved results. Both passed with preflight and receipt checks.
+
 Implemented read-only planning and guarded run changes for Ara ec9c78a18.
 Mock MCP checks cover a saved plan, checklist, asynchronous target skip and
-paused-run edits with 200, 409, 422 and uncertain persistence failure.
+refusal while running and paused-run edits with 200, 409, 422 and uncertain persistence failure.
 
 ### T08 Progress, events, and image previews
 
@@ -1287,26 +1299,43 @@ Do not create empty decision, failure, deployment, or API documents in advance.
 
 ### T14 event follow-up (#28, #31)
 
+TestMountLimit failed on a missing mount result and passed with gap detection.
+TestLegacyGuiderReceipt preserves accepted IDs from older builds.
+
 Implemented for Ara ec9c78a18. Mock socket, SDK and terminal observation tests
 cover sequence reasons, mount limits, guide operation correlation, replay
 deduplication and missing events. Live event validation remains pending.
 
 ### T07 equipment follow-up (#26, #32–34)
 
+TestEndNightLosesControlDuringStatus and TestManualSwapRunBinding caught
+unwanted POSTs and passed after moving the checks before final authorization.
+
+TestRotatorHaltObservation failed on the missing tool and passed for a moving
+rotator and a later 404 without reissuing the halt.
+
 Implemented against Ara ec9c78a18. Mock SDK and socket checks cover mount
 verification, end-of-night power exclusions, manual swaps, halt routes,
-tracking and dome controls, receipt replay and manual dark frames.
+tracking and dome controls, End Night run ID replay, manual dark frames and DARKFLAT refusal.
 Live verification remains pending. End Night requires no active sequence.
+TestEndNightGuardsEquipment reproduced dispatch during warming and passed after the guard, including interrupt availability.
 
 ### T07 focus and stack follow-up (#35, #37)
 
+Stop and cancel tests failed on unexpected sequence reads and passed on the
+interrupt lane, including contention. TestStartOffsets failed on missing receipt
+IDs and passed for valid, missing and malformed job IDs with one dispatch.
+
 Implemented for Ara ec9c78a18. SDK and HTTP fixtures cover mask and offset
 commands, separate live view and session stacks, preview size limits, absent
-frames and replay. No focusing or stack performance claim on real hardware.
+frames, preview sequence numbers, pending job protection and replay. No focusing or stack performance claim on real hardware.
 
 ### T07 diagnostics and planning follow-up (#36, #38, #39)
 
+TestTrackingEvents failed on absent usability and TestTrackingProbeSnapshotOwnership
+failed on shared state. Both passed after preserving and copying the optional flag.
+
 Added guider, polar alignment, planning and storage tools against ec9c78a18.
 Hardware-free MCP and HTTP tests cover 22 registrations and both polar and
-tracking event projections. Go 1.27 vet, race tests and build passed. Physical
+tracking event projections, including unconfirmed stops and verified polar error. Go 1.27 vet, race tests and build passed. Physical
 polar motion remains unverified.

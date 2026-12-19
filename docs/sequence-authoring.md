@@ -29,6 +29,7 @@ Use Ara's opaque body unchanged. The smallest supported imaging example is:
     "$values": [
       {
         "$type": "NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer",
+        "ErrorBehavior": 2,
         "ExposureTime": 30,
         "ImageType": "LIGHT",
         "Binning": { "X": 1, "Y": 1 },
@@ -42,13 +43,14 @@ Use Ara's opaque body unchanged. The smallest supported imaging example is:
 
 `ExposureTime` is seconds. `Gain`/`Offset` of `-1` request Ara/camera defaults.
 Include any Ara `$type` data and other fields exactly as provided; the adapter
-preserves unknown body data.
+preserves unknown body data on ordinary saves. Live field edits rewrite the whole tree in Ara and may drop custom metadata. Back up the original body before setting `confirm_rewrite=true`.
 
 Call `validate_sequence` with `{ "body": <sequence body> }`. Read both results:
 
 - `valid` and `reason` are Ara's structural validation result. Ara checks object
   shape, schema version, and reachable exposure instruction count; it does not
   check rig/filter/camera readiness or prove an executable run will succeed.
+- Set `ErrorBehavior` to 2 (AbortOnError) on every Ara or NINA exposure, including older templates.
 - `executable_supported` and `support_reason` report the adapter's pinned palette
   check. Only `SequentialContainer`, one finite `LoopCondition` per container,
   `SwitchFilter`, `TakeExposure`, and `Annotation` are accepted. A loop is limited

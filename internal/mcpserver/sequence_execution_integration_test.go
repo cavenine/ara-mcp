@@ -223,7 +223,7 @@ func TestLiveAraSequenceStartAndStateWithPinnedOmniSim(t *testing.T) {
 	if controlID == "" {
 		t.Fatalf("begin_control result omitted control_id: %#v", begin)
 	}
-	const body = `{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Name":"ara-mcp T06 simulated exposure","Items":{"$values":[{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ExposureTime":0.1,"ImageType":"LIGHT","Binning":{"X":1,"Y":1},"Gain":-1,"Offset":-1}]}}`
+	const body = `{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Name":"ara-mcp T06 simulated exposure","Items":{"$values":[{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ErrorBehavior":2,"ExposureTime":0.1,"ImageType":"LIGHT","Binning":{"X":1,"Y":1},"Gain":-1,"Offset":-1}]}}`
 	created := liveCallTool(t, clientSession, "create_sequence", `{"control_id":"`+controlID+`","intent_id":"ara-mcp-t06-omnisim-create","name":"ara-mcp T06 OmniSim smoke","body":`+body+`}`)
 	var saved struct {
 		Mutation MutationReceipt `json:"mutation"`
@@ -275,7 +275,7 @@ func TestLiveAraSequenceStartAndStateWithPinnedOmniSim(t *testing.T) {
 		}
 	}
 
-	const longBody = `{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Name":"ara-mcp T06 lifecycle v2","Conditions":{"$values":[{"$type":"OpenAstroAra.Sequencer.Conditions.LoopCondition, OpenAstroAra.Sequencer","Iterations":1000}]},"Items":{"$values":[{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ExposureTime":1,"ImageType":"LIGHT","Binning":{"X":1,"Y":1},"Gain":-1,"Offset":-1}]}}`
+	const longBody = `{"schemaVersion":"openastroara-sequence-v1","$type":"OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer","Name":"ara-mcp T06 lifecycle v2","Conditions":{"$values":[{"$type":"OpenAstroAra.Sequencer.Conditions.LoopCondition, OpenAstroAra.Sequencer","Iterations":1000}]},"Items":{"$values":[{"$type":"NINA.Sequencer.SequenceItem.Imaging.TakeExposure, NINA.Sequencer","ErrorBehavior":2,"ExposureTime":1,"ImageType":"LIGHT","Binning":{"X":1,"Y":1},"Gain":-1,"Offset":-1}]}}`
 	longPlan := liveCallTool(t, clientSession, "create_sequence", `{"control_id":"`+controlID+`","intent_id":"ara-mcp-t06-omnisim-lifecycle-create-v2","name":"ara-mcp T06 OmniSim lifecycle v2","body":`+longBody+`}`)
 	var longSaved struct {
 		Mutation MutationReceipt `json:"mutation"`

@@ -1258,7 +1258,7 @@ func TestRefusalExtensions(t *testing.T) {
 	}
 }
 
-func checkEvent(t *testing.T, frame string, wants ...string) {
+func checkEvent(t *testing.T, frame string, wants ...string) string {
 	t.Helper()
 	frames := []string{frame}
 	server := newSocketServer(func(w http.ResponseWriter, r *http.Request) {
@@ -1299,16 +1299,25 @@ func checkEvent(t *testing.T, frame string, wants ...string) {
 			t.Fatalf("event %s want %s, %v", encoded, want, err)
 		}
 	}
+	return string(encoded)
 }
 
 func TestSequenceReason(t *testing.T) {
 	checkEvent(t, `{"type":"sequence.failed","seq":21,"payload":{"reason_code":"instruction_failed","reason_text":"bad token=secret","current_instruction_progress":0,"plan_frames_done":2,"stop_after_frame":false,"current_block_name":"Flats","meridian_flip":{"state":"waiting","target":"M31"},"meridian_wait_seconds_left":3}}`, `"reason_code":"instruction_failed"`, "Flats", "M31", `"stop_after_frame":false`, `"current_instruction_progress":0`, "redacted")
 }
 func TestMountLimit(t *testing.T) {
+	checkEvent(t, `{"type":"telescope.limit_reached","seq":22,"payload":{"limit":"stop_before_meridian","tracking_stopped":false,"minutes":-5,"runs_paused":0}}`, "ara.event_gap")
+	checkEvent(t, `{"type":"telescope.limit_reached","seq":22,"payload":{"limit":"stop_before_meridian","minutes":0,"tracking_stopped":false,"runs_paused":0,"detail":"limit"}}`, `"minutes":0`, `"tracking_stopped":false`, `"runs_paused":0`)
+	checkEvent(t, `{"type":"telescope.limit_reached","seq":22,"payload":{"limit":"stop_before_meridian"}}`, "ara.event_gap")
+	checkEvent(t, `{"type":"telescope.limit_reached","seq":22,"payload":{"limit":"stop_before_meridian","tracking_stopped":null,"minutes":1,"runs_paused":0}}`, "ara.event_gap")
 	checkEvent(t, `{"type":"telescope.limit_reached","seq":22,"payload":{"limit":"stop_before_meridian","minutes":5,"tracking_stopped":false,"runs_paused":1,"detail":"tracking lost"}}`, "stop_before_meridian", `"tracking_stopped":false`, "tracking lost")
 }
 func TestGuideCompletion(t *testing.T) {
+	checkEvent(t, `{"type":"guider.dither_complete","seq":25,"payload":{"ok":false}}`, `"ok":false`)
+	checkEvent(t, `{"type":"guider.dither_complete","seq":26,"payload":{"ok":null}}`, "ara.event_gap")
+	checkEvent(t, `{"type":"guider.dither_complete","seq":27,"payload":{}}`, "ara.event_gap")
 	checkEvent(t, `{"type":"guider.operation_complete","seq":23,"payload":{"operation_id":"op-1","operation":"guider.start","ok":false,"error":"failed token=secret"}}`, "op-1", "guider.start", `"ok":false`, "redacted")
+	checkEvent(t, `{"type":"guider.operation_complete","seq":24,"payload":{"operation_id":"op-1","operation":" ","ok":true}}`, "ara.event_gap")
 }
 func TestEndNightProgress(t *testing.T) {
 	checkEvent(t, `{"type":"end_night.progress","seq":24,"payload":{"state":"running","step":"park","step_state":"failed","detail":"park refused","cancellable":true}}`, "park refused", "failed", "cancellable")
@@ -1340,14 +1349,20 @@ func (s *socketServer) Close() {
 }
 
 func TestPolarStages(t *testing.T) {
+	checkEvent(t, `{"type":"polar_align.correction","seq":30,"payload":{"state":"stopped","cause":"stop_not_confirmed"}}`, "stopped", "stop_not_confirmed")
 	checkEvent(t, `{"type":"polar_align.stage","seq":31,"payload":{"stage":"checking","check_solves_done":1}}`, "checking", "check_solves_done")
 	checkEvent(t, `{"type":"polar_align.correction","seq":32,"payload":{"axis":"altitude","arcmin":-0.3}}`, "altitude", "-0.3")
-	checkEvent(t, `{"type":"polar_align.checked","seq":33,"payload":{"verdict":"fair","fine_error_arcmin":0.1}}`, "fair", "fine_error_arcmin")
+	checkEvent(t, `{"type":"polar_align.checked","seq":33,"payload":{"verdict":"fair","fine_error_arcmin":0.1,"total_error_arcmin":12}}`, "fair", `"fine_error_arcmin":0.1`, `"total_error_arcmin":12`)
 }
 
 func TestTrackingEvents(t *testing.T) {
 	checkEvent(t, `{"type":"tracking_probe.started","seq":34,"payload":{"target":"M31","prior_seconds":12}}`, "M31", "prior_seconds")
-	checkEvent(t, `{"type":"tracking_probe.rung_complete","seq":35,"payload":{"rung_index":0,"exposure_seconds":12,"passed":false}}`, "rung_index", `"passed":false`)
+	checkEvent(t, `{"type":"tracking_probe.rung_complete","seq":35,"payload":{"rung_index":0,"usable":false,"passed":false}}`, `"usable":false`, `"passed":false`)
+	checkEvent(t, `{"type":"tracking_probe.rung_complete","seq":35,"payload":{"rung_index":0,"usable":true,"passed":false}}`, `"usable":true`, `"passed":false`)
+	legacy := checkEvent(t, `{"type":"tracking_probe.rung_complete","seq":35,"payload":{"rung_index":0,"exposure_seconds":12,"passed":false}}`, "rung_index", `"passed":false`)
+	if strings.Contains(legacy, `"usable"`) {
+		t.Fatalf("invented usability in legacy event: %s", legacy)
+	}
 	checkEvent(t, `{"type":"tracking_probe.completed","seq":36,"payload":{"ceiling_seconds":8,"source":"prior"}}`, "ceiling_seconds", "prior")
 	checkEvent(t, `{"type":"profile.updated","seq":37,"payload":{"section":"optics"}}`, "optics")
 }

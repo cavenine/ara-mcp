@@ -85,6 +85,7 @@ type MutationRequest struct {
 	Kind          MutationKind
 	ExpectedRunID string
 	Preflight     func(context.Context) (RunSnapshot, error)
+	Check         func(context.Context) error // Additional checks under arbitration, before the final ownership check.
 }
 
 // RunSnapshot is a fresh Ara observation obtained inside the normal mutation
@@ -99,6 +100,7 @@ type RunSnapshot struct {
 
 // MutationReceipt stores only outcome metadata, never request or result bodies.
 type MutationReceipt struct {
+	SolveOutcome  string      `json:"solve_outcome,omitempty"`
 	OperationType string      `json:"operation_type,omitempty"`
 	Outcome       ara.Outcome `json:"outcome"`
 	ReceiptID     string      `json:"receipt_id,omitempty"`
@@ -186,6 +188,7 @@ type ControlManager struct {
 	transport            string
 	phase                string
 	controlID            string
+	editHold             runEditHold // Accessed only inside the normal mutation lane.
 	requestID            string
 	session              ara.ControlSession
 	connection           *websocket.Conn
@@ -199,7 +202,10 @@ type ControlManager struct {
 	reconnectMaxInterval time.Duration
 	reconnectWindow      time.Duration
 	socketActive         bool
+	runTransition        sync.Mutex
+	nightTransition      sync.Mutex
 	normal               chan struct{}
+	endNightPending      bool // Accessed only inside the normal command lane.
 	interrupt            chan struct{}
 	intents              map[string]*mutationIntent
 	ledgerBytes          int
@@ -663,6 +669,7 @@ func cloneWebSocketEvent(event ara.WebSocketEvent) ara.WebSocketEvent {
 		p.Prior = cloneEventValue(p.Prior)
 		p.Index = cloneEventValue(p.Index)
 		p.Exposure = cloneEventValue(p.Exposure)
+		p.Usable = cloneEventValue(p.Usable)
 		p.Passed = cloneEventValue(p.Passed)
 		p.Ceiling = cloneEventValue(p.Ceiling)
 		event.Probe = &p
@@ -673,6 +680,7 @@ func cloneWebSocketEvent(event ara.WebSocketEvent) ara.WebSocketEvent {
 		p.Total = cloneEventValue(p.Total)
 		p.Arcmin = cloneEventValue(p.Arcmin)
 		p.ErrorArcmin = cloneEventValue(p.ErrorArcmin)
+		p.TotalErrorArcmin = cloneEventValue(p.TotalErrorArcmin)
 		event.Alignment = &p
 	}
 	if event.Swap != nil {
@@ -682,7 +690,13 @@ func cloneWebSocketEvent(event ara.WebSocketEvent) ara.WebSocketEvent {
 		event.Swap = &swap
 	}
 	event.Night = cloneEventValue(event.Night)
-	event.MountLimit = cloneEventValue(event.MountLimit)
+	if event.MountLimit != nil {
+		p := *event.MountLimit
+		p.Minutes = cloneEventValue(p.Minutes)
+		p.TrackingStopped = cloneEventValue(p.TrackingStopped)
+		p.RunsPaused = cloneEventValue(p.RunsPaused)
+		event.MountLimit = &p
+	}
 	event.Progress = cloneEventValue(event.Progress)
 	event.WaitSeconds = cloneEventValue(event.WaitSeconds)
 	event.StopAfterFrame = cloneEventValue(event.StopAfterFrame)
@@ -855,6 +869,23 @@ func (m *ControlManager) DispatchMutation(ctx context.Context, request MutationR
 	}
 	m.mu.Unlock()
 
+	// Ara addresses stops by sequence ID. A replacement start must not race
+	// the expected-run check and dispatch, even across the two command lanes.
+	var transition *sync.Mutex
+	if request.Operation == "end_night" || request.Operation == "cancel_end_night" {
+		transition = &m.nightTransition
+	} else if request.Kind == MutationStartRun || (request.Kind == MutationInterrupt && request.ExpectedRunID != "") {
+		transition = &m.runTransition
+	}
+	if transition != nil {
+		if !transition.TryLock() {
+			if tracked {
+				m.forgetMutationIntent(request.IntentID, entry, MutationReceipt{Outcome: ara.OutcomeFailed, ErrorClass: "busy"})
+			}
+			return MutationReceipt{}, errMutationBusy
+		}
+		defer transition.Unlock()
+	}
 	lane := m.normal
 	if request.Kind == MutationInterrupt {
 		lane = m.interrupt
@@ -880,6 +911,12 @@ func (m *ControlManager) DispatchMutation(ctx context.Context, request MutationR
 	m.inFlight++
 	m.signalChangedLocked()
 	m.mu.Unlock()
+	if (request.Kind == MutationManual || request.Kind == MutationStartRun || request.Operation == "confirm_installed_filter") && (m.endNightPending || m.reviewedAra()) && request.Operation != "end_night" {
+		if err := m.client.CheckEndNightReady(ctx, requestID(ctx)); err != nil {
+			return m.rejectUndispatchedMutation(request.IntentID, entry, tracked, "busy", fmt.Errorf("%w: %v", errMutationBusy, err))
+		}
+		m.endNightPending = false
+	}
 	if needsRunSnapshot {
 		snapshot, err := request.Preflight(ctx)
 		if err != nil {
@@ -906,11 +943,20 @@ func (m *ControlManager) DispatchMutation(ctx context.Context, request MutationR
 			return m.rejectUndispatchedMutation(request.IntentID, entry, tracked, "control_lost", errControlID)
 		}
 	}
+	if request.Check != nil {
+		if err := request.Check(ctx); err != nil {
+			return m.rejectUndispatchedMutation(request.IntentID, entry, tracked, toolErrorClass(err), err)
+		}
+	}
 	if err := m.verifyControlSession(ctx, request.ControlID); err != nil {
 		return m.rejectUndispatchedMutation(request.IntentID, entry, tracked, toolErrorClass(err), err)
 	}
 
 	receipt, dispatchErr := dispatch(ctx)
+	if request.Kind == MutationManual && request.Operation == "end_night" {
+		// A lost response can still leave Ara warming and disconnecting devices.
+		m.endNightPending = true
+	}
 	if dispatchErr != nil {
 		if receipt.Outcome != ara.OutcomeFailed && receipt.Outcome != ara.OutcomeUnknown {
 			receipt.Outcome = ara.OutcomeUnknown
