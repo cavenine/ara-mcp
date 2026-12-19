@@ -12,6 +12,10 @@ and dated headings. No release has been published.
 
 
 ### Added
+- Match mask previews to their frame sequence and protect pending filter offsets with job IDs.
+- Add mask focusing, filter offset calibration, probe asymmetry and Ara live view and session stacks.
+- Allow focus stops during busy commands and preserve the filter calibration job ID on replay.
+
 - Bind End Night cancellation to its run ID and preserve mount solve outcomes on replay.
 - Block conflicting manual commands and starts while an adapter-dispatched End Night is active.
 - Preserve End Night run IDs on replay and reject manual DARKFLAT exposures because Ara opens the shutter.

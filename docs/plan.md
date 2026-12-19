@@ -1320,3 +1320,13 @@ verification, end-of-night power exclusions, manual swaps, halt routes,
 tracking and dome controls, End Night run ID replay, manual dark frames and DARKFLAT refusal.
 Live verification remains pending. End Night requires no active sequence.
 TestEndNightGuardsEquipment reproduced dispatch during warming and passed after the guard, including interrupt availability.
+
+### T07 focus and stack follow-up (#35, #37)
+
+Stop and cancel tests failed on unexpected sequence reads and passed on the
+interrupt lane, including contention. TestStartOffsets failed on missing receipt
+IDs and passed for valid, missing and malformed job IDs with one dispatch.
+
+Implemented for Ara ec9c78a18. SDK and HTTP fixtures cover mask and offset
+commands, separate live view and session stacks, preview size limits, absent
+frames, preview sequence numbers, pending job protection and replay. No focusing or stack performance claim on real hardware.

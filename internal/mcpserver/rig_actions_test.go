@@ -4,6 +4,7 @@
 package mcpserver
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -19,6 +21,10 @@ func testRigAction(t *testing.T, tool, route, args, body string, status int, res
 	t.Helper()
 	var posts atomic.Int64
 	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && r.URL.Path == "/api/v1/equipment/filterwheel/offsets/calibration" {
+			io.WriteString(w, `{"job_id":"957f5891-e0ea-4b91-bf79-ec94d12abb14","state":"complete"}`)
+			return
+		}
 		if r.Method == "GET" && r.URL.Path == "/api/v1/equipment/filterwheel" {
 			io.WriteString(w, `{"state":"connected","manual":true,"runtime":{"state":"awaiting_user","pending_slot":0}}`)
 			return
@@ -124,6 +130,93 @@ func TestEndNightRefusesLegacyDaemon(t *testing.T) {
 		t.Fatalf("legacy status result %v %v", result, err)
 	}
 }
+func TestStopBahtinov(t *testing.T) {
+	testRigAction(t, "stop_bahtinov_focus", "/bahtinov-focus/stop", "", "", 204, "", true)
+}
+func TestCancelOffsets(t *testing.T) {
+	testRigAction(t, "cancel_filter_offset_calibration", "/equipment/filterwheel/offsets/calibration/cancel", "", "", 204, "", true)
+}
+func TestSaveOffsets(t *testing.T) {
+	testRigAction(t, "save_filter_offset_calibration", "/equipment/filterwheel/offsets/calibration/save", `,"expected_job_id":"957f5891-e0ea-4b91-bf79-ec94d12abb14"`, "", 204, "", false)
+}
+func TestDiscardOffsets(t *testing.T) {
+	testRigAction(t, "discard_filter_offset_calibration", "/equipment/filterwheel/offsets/calibration/discard", `,"expected_job_id":"957f5891-e0ea-4b91-bf79-ec94d12abb14"`, "", 204, "", false)
+}
+func TestStartLiveViewStack(t *testing.T) {
+	testRigAction(t, "start_liveview_stack", "/equipment/camera/liveview/stack/start", "", "", 202, "", true)
+}
+func TestResetLiveViewStack(t *testing.T) {
+	testRigAction(t, "reset_liveview_stack", "/equipment/camera/liveview/stack/reset", "", "", 204, "", true)
+}
+func TestStopLiveViewStack(t *testing.T) {
+	testRigAction(t, "stop_liveview_stack", "/equipment/camera/liveview/stack/stop", "", "", 204, "", true)
+}
+func TestStartSessionStack(t *testing.T) {
+	testRigAction(t, "start_session_stack", "/equipment/camera/live-stack/start", "", "", 202, "", true)
+}
+func TestResetSessionStack(t *testing.T) {
+	testRigAction(t, "reset_session_stack", "/equipment/camera/live-stack/reset", "", "", 204, "", true)
+}
+func TestStopSessionStack(t *testing.T) {
+	testRigAction(t, "stop_session_stack", "/equipment/camera/live-stack/stop", "", "", 204, "", true)
+}
+func TestMaskFocus(t *testing.T) {
+	testRigAction(t, "start_bahtinov_focus", "/bahtinov-focus/start", `,"exposure_sec":1,"binning":2`, `{"exposure_sec":1,"binning":2}`, 202, "", false)
+}
+func TestPickStar(t *testing.T) {
+	testRigAction(t, "pick_bahtinov_star", "/bahtinov-focus/pick", `,"x":10,"y":12`, `{"x":10,"y":12}`, 204, "", false)
+}
+func TestStartOffsets(t *testing.T) {
+	const jobID = "957f5891-e0ea-4b91-bf79-ec94d12abb14"
+	for _, tc := range []struct{ name, body, want string }{
+		{"valid", `{"job_id":"` + jobID + `"}`, "accepted"},
+		{"missing", `{}`, "unknown"},
+		{"malformed", `{"job_id":"bad"}`, "unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var posts atomic.Int64
+			session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "GET /api/v1/sequences":
+					io.WriteString(w, `{"items":[],"has_more":false}`)
+				case "GET /api/v1/equipment/filterwheel/offsets/calibration":
+					http.NotFound(w, r)
+				case "POST /api/v1/equipment/filterwheel/offsets/calibrate":
+					posts.Add(1)
+					body, err := io.ReadAll(r.Body)
+					if err != nil || string(body) != `{"positions":[0,1]}` {
+						t.Errorf("request %s: %v", body, err)
+					}
+					w.WriteHeader(http.StatusAccepted)
+					io.WriteString(w, tc.body)
+				default:
+					t.Errorf("unexpected request %s", r.URL)
+				}
+			})
+			for i := range 2 {
+				result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "start_filter_offset_calibration", Arguments: jsontext.Value(`{"control_id":"control-01","intent_id":"offsets-01","positions":[0,1]}`)})
+				if err != nil || result.IsError {
+					t.Fatalf("start: %v %v", result, err)
+				}
+				b, err := json.Marshal(result.StructuredContent)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var out rigResult
+				if err := json.Unmarshal(b, &out); err != nil {
+					t.Fatal(err)
+				}
+				wantID := ""
+				if tc.want == "accepted" {
+					wantID = jobID
+				}
+				if posts.Load() != 1 || string(out.Mutation.Outcome) != tc.want || out.Mutation.Replayed != (i == 1) || out.Mutation.ReceiptID != wantID {
+					t.Fatalf("posts %d response %s", posts.Load(), b)
+				}
+			}
+		})
+	}
+}
 
 func TestRotatorHaltObservation(t *testing.T) {
 	var posts atomic.Int64
@@ -164,6 +257,64 @@ func TestRotatorHaltObservation(t *testing.T) {
 			}
 		}
 	}
+}
+func TestStackContentionAndEquipmentInterrupts(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	started, stopped := make(chan struct{}), make(chan struct{})
+	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/equipment/camera/live-stack/start":
+			close(started)
+			select {
+			case <-r.Context().Done():
+				close(stopped)
+			case <-ctx.Done():
+				t.Error("Ara request was not canceled")
+			}
+		case "/api/v1/bahtinov-focus/stop", "/api/v1/equipment/filterwheel/offsets/calibration/cancel":
+			w.WriteHeader(http.StatusNoContent)
+		case "/api/v1/equipment/focuser/halt", "/api/v1/equipment/rotator/halt":
+			w.WriteHeader(http.StatusAccepted)
+		default:
+			t.Errorf("unexpected request %s", r.URL)
+		}
+	})
+	action := func(name string) *mcp.CallToolParams {
+		return &mcp.CallToolParams{Name: name, Arguments: map[string]string{"control_id": "control-01", "intent_id": "id-" + name}}
+	}
+	stackCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		result, err := session.CallTool(stackCtx, action("start_session_stack"))
+		if err == nil && !result.IsError {
+			t.Error("canceled stack reported success")
+		}
+	}()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("stack never started")
+	}
+	result, err := session.CallTool(ctx, action("reset_liveview_stack"))
+	if err != nil || !result.IsError {
+		t.Fatalf("expected busy result %v %v", result, err)
+	}
+	for _, name := range []string{"halt_focuser", "halt_rotator", "stop_bahtinov_focus", "cancel_filter_offset_calibration"} {
+		result, err = session.CallTool(ctx, action(name))
+		if err != nil || result.IsError {
+			t.Fatalf("%s blocked %v %v", name, result, err)
+		}
+	}
+	stop()
+	select {
+	case <-stopped:
+	case <-ctx.Done():
+		t.Fatal("upstream request still active")
+	}
+	<-done
 }
 
 func TestEndNightLosesControlDuringStatus(t *testing.T) {
@@ -229,6 +380,33 @@ func TestManualSwapRunBinding(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestOffsetsProtectPendingResults(t *testing.T) {
+	for _, tool := range []string{"start_filter_offset_calibration", "save_filter_offset_calibration", "discard_filter_offset_calibration"} {
+		t.Run(tool, func(t *testing.T) {
+			session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "GET /api/v1/sequences":
+					io.WriteString(w, `{"items":[],"has_more":false}`)
+				case "GET /api/v1/equipment/filterwheel/offsets/calibration":
+					io.WriteString(w, `{"job_id":"957f5891-e0ea-4b91-bf79-ec94d12abb14","state":"complete"}`)
+				default:
+					t.Errorf("unexpected %s %s", r.Method, r.URL)
+				}
+			})
+			args := map[string]any{"control_id": "control-01", "intent_id": "offset-1"}
+			if tool == "start_filter_offset_calibration" {
+				args["positions"] = []int{0, 1}
+			} else {
+				args["expected_job_id"] = "c216e1ba-1929-4c2a-9b14-a8da3777dd42"
+			}
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tool, Arguments: args})
+			if err != nil || !result.IsError {
+				t.Fatalf("%v %v", result, err)
+			}
+		})
 	}
 }
 
