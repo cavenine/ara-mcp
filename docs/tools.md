@@ -104,6 +104,13 @@ disabled by default and requires Basic authentication even on loopback.
 
 ### Checking completion
 
+After a reconnect, check both `gap` and `stale` in `get_recent_ara_events`.
+A fresh connection can still have missing history. If either flag is set,
+use `get_sequence_state` and match the run ID before reporting progress.
+An accepted resume can leave the run in `pausedawaitinguser`. Read the latest
+`current_instruction_description` before deciding what to do, even if the
+reason code is unchanged. See the [recovery checks](api-contracts.md#recovery-checks-on-merged-main-2026-12-19).
+
 Inspect `reason_code` on `get_sequence_state` and recent events even when the
 state says `completed`. In the [December simulator evidence](api-contracts.md#isolated-omnisim-run-2026-12-18), a camera disconnect produced
 `instruction_failed` alongside `completed`. After reconnecting, read the run ID
