@@ -127,3 +127,8 @@ func (c *Client) getJSONWithRequestID(ctx context.Context, route, requestID stri
 	result, err := c.do(ctx, request{Method: http.MethodGet, Route: route, RequestID: requestID}, &response)
 	return response, result, err
 }
+
+// PreflightChecklist reads the server's pre-sleep report without claiming control.
+func (c *Client) PreflightChecklist(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/preflight/today", requestID)
+}

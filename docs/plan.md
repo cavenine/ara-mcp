@@ -632,6 +632,15 @@ Hardware-free tests against Ara ec9c78a18 contracts cover frame controls,
 mount trust, 4xx refusals and capacity backoff. Explicit pose verification
 and live checks remain pending.
 
+### T06 planning follow-up (#29, #30)
+
+TestUnsafeRunEdit reproduced invalid camera and error policy writes. TestEditFields
+reproduced incomplete saved results. Both passed with preflight and receipt checks.
+
+Implemented read-only planning and guarded run changes for Ara ec9c78a18.
+Mock MCP checks cover a saved plan, checklist, asynchronous target skip and
+refusal while running and paused-run edits with 200, 409, 422 and uncertain persistence failure.
+
 ### T08 Progress, events, and image previews
 
 **Implementation status (2026-10-05):** added Ara job status and cursor-paged frame

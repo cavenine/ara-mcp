@@ -121,6 +121,7 @@ func New(options Options) (*mcp.Server, error) {
 		result, err := getSequence(ctx, options.Ara, input.SequenceID)
 		return result, err
 	})
+	registerSnapshots(server, instrumentation, options.Ara)
 	registerProgressTools(server, instrumentation, options.Ara)
 	registerAutofocusTools(server, instrumentation, options.Ara, options.Control)
 	registerFaultTools(server, instrumentation, options.Ara)

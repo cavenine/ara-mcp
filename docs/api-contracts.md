@@ -376,3 +376,11 @@ mount trust before GoTo, park and center. A 4xx problem can carry a bounded
 reason token and selected pose or altitude parameters in the MCP error text.
 A 503 WebSocket Retry-After in seconds sets a minimum reconnect delay within
 the existing recovery window. Invalid headers use normal backoff.
+
+### Plan and live changes (Ara ec9c78a18)
+
+GET /sequences/{id}/plan and GET /preflight/today require no control.
+POST /sequences/{id}/skip-target returns 202. POST /sequences/{id}/run/fields
+takes changes and base_modified_utc. A 200 returns the edited sequence, a
+409 can indicate stale paths, and 422 rejects invalid edits. Treat 5xx as
+uncertain because Ara edits the live tree before saving.

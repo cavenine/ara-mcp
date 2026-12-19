@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/cavenine/ara-mcp/internal/ara"
 	"github.com/google/jsonschema-go/jsonschema"
@@ -19,6 +20,13 @@ import (
 )
 
 func registerSequenceExecutionTools(server *mcp.Server, instrumentation toolInstrumentation, client *ara.Client, control *ControlManager) {
+	addTool(server, instrumentation, &mcp.Tool{Name: "get_sequence_plan", Description: "Read queued targets and calibration blocks, J2000 RA and Dec in degrees, exposures in seconds and plan frame counts. Run ID may be absent.", InputSchema: objectSchema(map[string]*jsonschema.Schema{"sequence_id": stringSchema("Ara sequence UUID")}, "sequence_id"), OutputSchema: &jsonschema.Schema{Type: "object", AdditionalProperties: &jsonschema.Schema{}}, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)}}, func(ctx context.Context, _ *mcp.CallToolRequest, input SequenceInput) (jsontext.Value, error) {
+		id, err := normalizeSequenceID(input.SequenceID)
+		if err != nil {
+			return nil, errInvalidArgument
+		}
+		return client.SequencePlan(ctx, id, requestID(ctx))
+	})
 	addTool(server, instrumentation, &mcp.Tool{
 		Name:        "get_sequence_state",
 		Description: "Read Ara's current state for a saved sequence. Missing in-memory run state is not evidence of completion.",
@@ -42,8 +50,18 @@ func registerSequenceExecutionTools(server *mcp.Server, instrumentation toolInst
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input sequenceStartInput) (SequenceExecutionResult, error) {
 		return startSequence(ctx, instrumentation, client, control, input)
 	})
-	for _, action := range []string{"pause", "resume", "stop", "abort", "stop_after_frame"} {
+	for _, action := range []string{"pause", "resume", "stop", "abort", "stop_after_frame", "skip_target", "edit_fields"} {
 		schema := executionMutationInputSchema(true)
+		if action == "edit_fields" {
+			schema.Properties["confirm_rewrite"] = &jsonschema.Schema{Type: "boolean", Description: "Confirm Ara may discard custom metadata by rewriting the entire saved sequence."}
+			schema.Properties["base_modified_utc"] = stringSchema("UTC modified_utc of the sequence used to compute paths")
+			schema.Properties["changes"] = &jsonschema.Schema{Type: "array", Items: objectSchema(map[string]*jsonschema.Schema{
+				"path":   {Type: "array", Items: &jsonschema.Schema{Type: "integer"}, Description: "Zero-based child indices from the root"},
+				"target": {Type: "string", Enum: []any{"item"}},
+				"key":    {Type: "string", Enum: []any{"ExposureTime", "Gain", "Offset", "Binning", "ImageType"}}, "value": {Description: "New setting value in Ara sequence JSON"},
+			}, "path", "target", "key", "value")}
+			schema.Required = append(schema.Required, "confirm_rewrite", "changes", "base_modified_utc")
+		}
 		if action == "pause" {
 			schema.Properties["after_frame"] = &jsonschema.Schema{Type: "boolean", Description: "Finish and file the exposure before pausing. Requires verified Ara build ec9c78a18."}
 		}
@@ -64,16 +82,24 @@ type sequenceStartInput struct {
 	SequenceID string `json:"sequence_id"`
 }
 
+// Ara may auto-resume daemon pauses. Only an explicit pause takes custody.
+type runEditHold struct {
+	controlID, sequenceID, runID string
+}
+
 type sequenceRunControlInput struct {
-	ControlID     string `json:"control_id"`
-	IntentID      string `json:"intent_id"`
-	SequenceID    string `json:"sequence_id"`
-	ExpectedRunID string `json:"expected_run_id"`
-	AfterFrame    bool   `json:"after_frame,omitzero"`
+	ara.RunEdit
+	ConfirmRewrite bool   `json:"confirm_rewrite,omitempty"`
+	ControlID      string `json:"control_id"`
+	IntentID       string `json:"intent_id"`
+	SequenceID     string `json:"sequence_id"`
+	ExpectedRunID  string `json:"expected_run_id"`
+	AfterFrame     bool   `json:"after_frame,omitzero"`
 }
 
 // SequenceExecutionResult separates Ara command acceptance from its observed state.
 type SequenceExecutionResult struct {
+	Sequence              jsontext.Value  `json:"sequence,omitempty"`
 	Mutation              MutationReceipt `json:"mutation"`
 	State                 jsontext.Value  `json:"state,omitempty"`
 	StateObservationError string          `json:"state_observation_error,omitempty"`
@@ -102,12 +128,19 @@ func executionMutationInputSchema(runControl bool) *jsonschema.Schema {
 func executionMutationSchema() *jsonschema.Schema {
 	return objectSchema(map[string]*jsonschema.Schema{
 		"mutation":                sequenceMutationSchema().Properties["mutation"],
+		"sequence":                {Type: "object", AdditionalProperties: &jsonschema.Schema{}},
 		"state":                   {Type: "object", AdditionalProperties: &jsonschema.Schema{}},
 		"state_observation_error": stringSchema("Bounded error class if the immediate state read was unavailable"),
 	}, "mutation")
 }
 
 func runToolName(action string) string {
+	if action == "edit_fields" {
+		return "update_sequence_run_fields"
+	}
+	if action == "skip_target" {
+		return "skip_sequence_target"
+	}
 	if action == "stop_after_frame" {
 		return "stop_sequence_after_frame"
 	}
@@ -116,6 +149,10 @@ func runToolName(action string) string {
 
 func actionDescription(action string) string {
 	switch action {
+	case "edit_fields":
+		return "Edit exposure settings only after calling pause_sequence with a fresh intent on an already paused run under this control on verified Ara ec9c78a18. Use ExposureTime in seconds, Gain, Offset, Binning with X and Y, or ImageType. Ara rewrites the whole saved sequence and may discard custom metadata. Supply the saved revision and check the result."
+	case "skip_target":
+		return "Skip the active target, Flats or Calibration block. This can interrupt the current frame and discard the rest of the block. Observe run state after acceptance."
 	case "pause":
 		return "Immediate pause cancels a pending stop after frame. Ara can discard an in-flight exposure and repeat it on resume. Flat sets and flips finish first. Check state for actual suspension."
 	case "resume":
@@ -180,18 +217,27 @@ func controlSequence(ctx context.Context, instrumentation toolInstrumentation, c
 		return SequenceExecutionResult{}, fmt.Errorf("%w: expected_run_id must be an Ara run UUID", errInvalidArgument)
 	}
 	if input.AfterFrame {
-		control.mu.Lock()
-		sha := control.identity.daemonGitSHA
-		control.mu.Unlock()
 		// Older servers silently accept a pause body without honoring after_frame.
-		if action != "pause" || sha != "ec9c78a18c88629bcdbca36e9345b2766b322574" {
+		if action != "pause" || !control.reviewedAra() {
 			return SequenceExecutionResult{}, fmt.Errorf("%w: after_frame requires pause on verified Ara ec9c78a18", errUnsupportedEquipment)
 		}
 	}
-	arguments, err := json.Marshal(struct {
-		SequenceID string `json:"sequence_id"`
-		AfterFrame bool   `json:"after_frame,omitzero"`
-	}{sequenceID, input.AfterFrame})
+	if action == "edit_fields" {
+		if !input.ConfirmRewrite {
+			return SequenceExecutionResult{}, errInvalidArgument
+		}
+		if !control.reviewedAra() {
+			return SequenceExecutionResult{}, fmt.Errorf("%w: revision checks require verified Ara ec9c78a18", errUnsupportedEquipment)
+		}
+		if err := validateRunEdit(input.RunEdit); err != nil {
+			return SequenceExecutionResult{}, err
+		}
+	} else if input.Changes != nil || input.BaseModifiedUTC != "" {
+		return SequenceExecutionResult{}, errInvalidArgument
+	}
+	input.SequenceID = sequenceID
+	input.ExpectedRunID = expectedRunID
+	arguments, err := json.Marshal(input)
 	if err != nil {
 		return SequenceExecutionResult{}, fmt.Errorf("encode run-control intent: %w", err)
 	}
@@ -199,10 +245,18 @@ func controlSequence(ctx context.Context, instrumentation toolInstrumentation, c
 	if action == "stop" || action == "abort" || action == "stop_after_frame" {
 		kind = MutationInterrupt
 	}
+	hold := runEditHold{input.ControlID, sequenceID, expectedRunID}
+	var alreadyPaused bool
+	var edited jsontext.Value
 	receipt, err := control.DispatchMutation(ctx, MutationRequest{
 		ControlID: input.ControlID, IntentID: input.IntentID, Operation: runToolName(action),
 		Arguments: arguments, Kind: kind, ExpectedRunID: expectedRunID,
 		Preflight: func(ctx context.Context) (RunSnapshot, error) {
+			if action == "edit_fields" {
+				if err := checkRunEditCamera(ctx, client, input.Changes); err != nil {
+					return RunSnapshot{}, err
+				}
+			}
 			state, _, err := client.GetSequenceStateWithRequestID(ctx, sequenceID, requestID(ctx))
 			if err != nil {
 				return RunSnapshot{}, err
@@ -214,19 +268,32 @@ func controlSequence(ctx context.Context, instrumentation toolInstrumentation, c
 			if run.SequenceID != sequenceID {
 				return RunSnapshot{}, errors.New("Ara sequence state returned a different sequence ID")
 			}
+			alreadyPaused = run.State == "paused"
+			if action == "edit_fields" && (!alreadyPaused || control.editHold != hold) {
+				return RunSnapshot{}, fmt.Errorf("%w: call pause_sequence with a fresh intent while this run is already paused", errInvalidArgument)
+			}
 			return RunSnapshot{Known: true, ActiveRun: activeRunState(run.State), RunID: run.RunID}, nil
 		},
 	}, func(ctx context.Context) (MutationReceipt, error) {
 		var result ara.Result
 		var dispatchErr error
 		switch action {
+		case "edit_fields":
+			edited, result, dispatchErr = client.EditRun(ctx, sequenceID, input.RunEdit, requestID(ctx))
+		case "skip_target":
+			result, dispatchErr = client.SkipTarget(ctx, sequenceID, requestID(ctx))
 		case "pause":
 			if input.AfterFrame {
 				result, dispatchErr = client.PauseAfterFrame(ctx, sequenceID, requestID(ctx))
 			} else {
 				result, dispatchErr = client.PauseSequenceWithRequestID(ctx, sequenceID, requestID(ctx))
 			}
+			control.editHold = runEditHold{}
+			if alreadyPaused && dispatchErr == nil && result.Outcome == ara.OutcomeAccepted {
+				control.editHold = hold
+			}
 		case "resume":
+			control.editHold = runEditHold{}
 			result, dispatchErr = client.ResumeSequenceWithRequestID(ctx, sequenceID, requestID(ctx))
 		case "stop_after_frame":
 			result, dispatchErr = client.StopAfterFrame(ctx, sequenceID, requestID(ctx))
@@ -236,7 +303,7 @@ func controlSequence(ctx context.Context, instrumentation toolInstrumentation, c
 			result, dispatchErr = client.AbortSequenceWithRequestID(ctx, sequenceID, requestID(ctx))
 		}
 		mutation := MutationReceipt{Outcome: result.Outcome, ReceiptID: result.ReceiptID, SequenceID: sequenceID}
-		if dispatchErr == nil && result.Outcome != ara.OutcomeAccepted {
+		if action != "edit_fields" && dispatchErr == nil && result.Outcome != ara.OutcomeAccepted {
 			mutation.Outcome, mutation.ErrorClass = ara.OutcomeUnknown, "invalid_upstream_response"
 			dispatchErr = errors.New("Ara run control returned a non-accepted response")
 		}
@@ -251,7 +318,9 @@ func controlSequence(ctx context.Context, instrumentation toolInstrumentation, c
 		}
 		return SequenceExecutionResult{}, sequenceMutationError(action+" sequence", receipt, err)
 	}
-	return executionResult(ctx, instrumentation, client, action, sequenceID, receipt), nil
+	out := executionResult(ctx, instrumentation, client, action, sequenceID, receipt)
+	out.Sequence = edited
+	return out, nil
 }
 
 func executionResult(ctx context.Context, instrumentation toolInstrumentation, client *ara.Client, action, sequenceID string, receipt MutationReceipt) SequenceExecutionResult {
@@ -272,6 +341,9 @@ func executionResult(ctx context.Context, instrumentation toolInstrumentation, c
 		fields = append(fields, "state_observation_error", result.StateObservationError)
 	}
 	level, message := slog.LevelInfo, "Ara sequence command accepted"
+	if receipt.Outcome == ara.OutcomeCompleted {
+		message = "Ara sequence edit completed"
+	}
 	if receipt.Outcome == ara.OutcomeUnknown {
 		level, message = slog.LevelWarn, "Ara sequence command outcome unknown"
 	}
@@ -328,17 +400,11 @@ func preflightSequence(ctx context.Context, client *ara.Client, sequenceID strin
 	if err != nil {
 		return fmt.Errorf("inspect sequence requirements: %w", err)
 	}
-	cameraBody, err := readConnectedDevice(ctx, client, ara.DeviceCamera)
+	camera, err := readCameraLimits(ctx, client)
 	if err != nil {
 		return err
 	}
-	var camera struct {
-		Capabilities *cameraCapabilities `json:"capabilities"`
-	}
-	if err := json.Unmarshal(cameraBody, &camera); err != nil || camera.Capabilities == nil {
-		return fmt.Errorf("%w: Ara camera capabilities are unavailable", errRunStateUnknown)
-	}
-	if err := validateCameraExecutionRequirements(*camera.Capabilities, requirements.Exposures); err != nil {
+	if err := validateCameraExecutionRequirements(*camera, requirements.Exposures); err != nil {
 		return err
 	}
 	if len(requirements.Filters) > 0 {
@@ -429,6 +495,7 @@ func sequenceRequirements(body jsontext.Value) (sequenceExecutionRequirements, e
 	if err != nil {
 		return sequenceExecutionRequirements{}, err
 	}
+	filters := make(filterReferences)
 	var requirements sequenceExecutionRequirements
 	var visit func(map[string]jsontext.Value, int) error
 	visit = func(container map[string]jsontext.Value, depth int) error {
@@ -451,14 +518,12 @@ func sequenceRequirements(body jsontext.Value) (sequenceExecutionRequirements, e
 					return err
 				}
 			case switchFilterType:
-				filter, err := sequenceObject(item["Filter"])
+				filter, err := filters.resolve(item)
 				if err != nil {
 					return err
 				}
-				name, _ := sequenceString(filter["_name"])
-				position, _ := sequenceInt(filter["_position"])
-				requirements.Filters = append(requirements.Filters, sequenceFilterRequirement{Name: strings.TrimSpace(name), Position: position})
-			case takeExposureType:
+				requirements.Filters = append(requirements.Filters, filter)
+			case takeExposureType, araTakeExposureType:
 				exposure, _ := sequenceFloat(item["ExposureTime"])
 				requirement := sequenceExposureRequirement{Exposure: exposure, BinX: 1, BinY: 1}
 				if raw, ok := item["Gain"]; ok {
@@ -504,16 +569,9 @@ type cameraCapabilities struct {
 }
 
 func validateCameraExecutionRequirements(capabilities cameraCapabilities, exposures []sequenceExposureRequirement) error {
-	if capabilities.MinExposureSec == nil || capabilities.MaxExposureSec == nil ||
-		math.IsNaN(*capabilities.MinExposureSec) || math.IsInf(*capabilities.MinExposureSec, 0) ||
-		math.IsNaN(*capabilities.MaxExposureSec) || math.IsInf(*capabilities.MaxExposureSec, 0) ||
-		*capabilities.MinExposureSec < 0 || *capabilities.MaxExposureSec < *capabilities.MinExposureSec {
-		return fmt.Errorf("%w: Ara camera exposure limits are unavailable or invalid", errRunStateUnknown)
-	}
 	for _, exposure := range exposures {
-		if exposure.Exposure < *capabilities.MinExposureSec || exposure.Exposure > *capabilities.MaxExposureSec {
-			return fmt.Errorf("%w: exposure %.6g seconds is outside Ara camera limits %.6g–%.6g seconds", errInvalidArgument,
-				exposure.Exposure, *capabilities.MinExposureSec, *capabilities.MaxExposureSec)
+		if err := checkExposureDuration(capabilities, exposure.Exposure); err != nil {
+			return err
 		}
 		if err := checkCameraIntegerLimit("gain", exposure.Gain, capabilities.MinGain, capabilities.MaxGain); err != nil {
 			return err
@@ -521,18 +579,8 @@ func validateCameraExecutionRequirements(capabilities cameraCapabilities, exposu
 		if err := checkCameraIntegerLimit("offset", exposure.Offset, capabilities.MinOffset, capabilities.MaxOffset); err != nil {
 			return err
 		}
-		for _, axis := range []struct {
-			name  string
-			value int
-			min   *int
-			max   *int
-		}{{"binning X", exposure.BinX, capabilities.MinBinX, capabilities.MaxBinX}, {"binning Y", exposure.BinY, capabilities.MinBinY, capabilities.MaxBinY}} {
-			if axis.min == nil || axis.max == nil || *axis.min < 1 || *axis.max < *axis.min {
-				return fmt.Errorf("%w: Ara camera %s limits are unavailable or invalid", errRunStateUnknown, axis.name)
-			}
-			if axis.value < *axis.min || axis.value > *axis.max {
-				return fmt.Errorf("%w: %s %d is outside Ara camera limits %d–%d", errInvalidArgument, axis.name, axis.value, *axis.min, *axis.max)
-			}
+		if err := checkCameraBinning(capabilities, exposure.BinX, exposure.BinY); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -633,4 +681,132 @@ func getAndObserveSequenceState(ctx context.Context, instrumentation toolInstrum
 	}
 	instrumentation.observations.observe(ctx, state)
 	return state, nil
+}
+
+func validateRunEdit(edit ara.RunEdit) error {
+	if _, err := time.Parse(time.RFC3339Nano, edit.BaseModifiedUTC); err != nil || (!strings.HasSuffix(edit.BaseModifiedUTC, "Z") && !strings.HasSuffix(edit.BaseModifiedUTC, "+00:00")) || len(edit.Changes) < 1 || len(edit.Changes) > 64 {
+		return fmt.Errorf("%w: supply a UTC revision and 1–64 changes", errInvalidArgument)
+	}
+	for _, c := range edit.Changes {
+		if c.Target != "item" {
+			return errInvalidArgument
+		}
+		switch c.Key {
+		case "ExposureTime", "Gain", "Offset", "Binning":
+		case "ImageType":
+			if !validSequenceImageType(c.Value) {
+				return fmt.Errorf("%w: unsupported sequence image type", errInvalidArgument)
+			}
+		default:
+			return fmt.Errorf("%w: only exposure settings can be edited live", errInvalidArgument)
+		}
+		if c.Path == nil || len(c.Path) > 64 || len(c.Value) == 0 || len(c.Value) > 4096 {
+			return errInvalidArgument
+		}
+		for _, i := range c.Path {
+			if i < 0 {
+				return errInvalidArgument
+			}
+		}
+
+	}
+	return nil
+}
+
+func readCameraLimits(ctx context.Context, client *ara.Client) (*cameraCapabilities, error) {
+	cameraBody, err := readConnectedDevice(ctx, client, ara.DeviceCamera)
+	if err != nil {
+		return nil, err
+	}
+	var camera struct {
+		Capabilities *cameraCapabilities `json:"capabilities"`
+	}
+	if err := json.Unmarshal(cameraBody, &camera); err != nil || camera.Capabilities == nil {
+		return nil, fmt.Errorf("%w: Ara camera capabilities are unavailable", errRunStateUnknown)
+	}
+
+	return camera.Capabilities, nil
+}
+
+func checkRunEditCamera(ctx context.Context, client *ara.Client, changes []ara.RunFieldChange) error {
+	var caps *cameraCapabilities
+	for _, change := range changes {
+		if change.Key == "ImageType" {
+			continue
+		}
+		if caps == nil {
+			var err error
+			caps, err = readCameraLimits(ctx, client)
+			if err != nil {
+				return err
+			}
+		}
+		switch change.Key {
+		case "ExposureTime":
+			v, ok := sequenceFloat(change.Value)
+			if !ok || v <= 0 {
+				return errInvalidArgument
+			}
+			if err := checkExposureDuration(*caps, v); err != nil {
+				return err
+			}
+		case "Gain", "Offset":
+			v, ok := sequenceInt(change.Value)
+			if !ok || v < -1 {
+				return errInvalidArgument
+			}
+			min, max := caps.MinGain, caps.MaxGain
+			if change.Key == "Offset" {
+				min, max = caps.MinOffset, caps.MaxOffset
+			}
+			if err := checkCameraIntegerLimit(change.Key, &v, min, max); err != nil {
+				return err
+			}
+		case "Binning":
+			b, err := sequenceObject(change.Value)
+			if err != nil {
+				return errInvalidArgument
+			}
+			x, xok := sequenceInt(b["X"])
+			y, yok := sequenceInt(b["Y"])
+			if !xok || !yok || len(b) != 2 {
+				return errInvalidArgument
+			}
+			if err := checkCameraBinning(*caps, x, y); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func checkExposureDuration(capabilities cameraCapabilities, duration float64) error {
+	if capabilities.MinExposureSec == nil || capabilities.MaxExposureSec == nil ||
+		math.IsNaN(*capabilities.MinExposureSec) || math.IsInf(*capabilities.MinExposureSec, 0) ||
+		math.IsNaN(*capabilities.MaxExposureSec) || math.IsInf(*capabilities.MaxExposureSec, 0) ||
+		*capabilities.MinExposureSec < 0 || *capabilities.MaxExposureSec < *capabilities.MinExposureSec {
+		return fmt.Errorf("%w: Ara camera exposure limits are unavailable or invalid", errRunStateUnknown)
+	}
+	if duration < *capabilities.MinExposureSec || duration > *capabilities.MaxExposureSec {
+		return fmt.Errorf("%w: exposure %.6g seconds is outside Ara camera limits %.6g–%.6g seconds", errInvalidArgument,
+			duration, *capabilities.MinExposureSec, *capabilities.MaxExposureSec)
+	}
+	return nil
+}
+
+func checkCameraBinning(capabilities cameraCapabilities, x, y int) error {
+	for _, axis := range []struct {
+		name  string
+		value int
+		min   *int
+		max   *int
+	}{{"binning X", x, capabilities.MinBinX, capabilities.MaxBinX}, {"binning Y", y, capabilities.MinBinY, capabilities.MaxBinY}} {
+		if axis.min == nil || axis.max == nil || *axis.min < 1 || *axis.max < *axis.min {
+			return fmt.Errorf("%w: Ara camera %s limits are unavailable or invalid", errRunStateUnknown, axis.name)
+		}
+		if axis.value < *axis.min || axis.value > *axis.max {
+			return fmt.Errorf("%w: %s %d is outside Ara camera limits %d–%d", errInvalidArgument, axis.name, axis.value, *axis.min, *axis.max)
+		}
+	}
+	return nil
 }

@@ -185,6 +185,7 @@ type ControlManager struct {
 	transport            string
 	phase                string
 	controlID            string
+	editHold             runEditHold // Accessed only inside the normal mutation lane.
 	requestID            string
 	session              ara.ControlSession
 	connection           *websocket.Conn
@@ -1438,3 +1439,10 @@ func (m *ControlManager) releaseAfterFailedBind(ctx context.Context, session ara
 }
 
 func newControlID() string { return uuid.NewV4().String() }
+
+// Older Ara releases silently ignore additional request fields.
+func (m *ControlManager) reviewedAra() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.identity.daemonGitSHA == "ec9c78a18c88629bcdbca36e9345b2766b322574"
+}

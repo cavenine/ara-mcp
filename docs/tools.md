@@ -115,3 +115,27 @@ on the exact reviewed build. Flat sets and flips may finish first.
 step. A paused run or a run between exposures stops immediately. Supply control, intent,
 sequence and expected run IDs. Check state after acceptance. Resume can
 restart tracking and guiding or slew back after a flip, or remain held.
+
+### Planning and live edits (Ara ec9c78a18)
+
+| Tool | Behavior |
+|---|---|
+| `get_sequence_plan` | Read the queued plan by sequence UUID, including calibration blocks and progress. Coordinates are J2000 degrees. |
+| `get_preflight_checklist` | Read today's equipment, storage, safety and alarm checks. Start still performs fresh checks. |
+| `skip_sequence_target` | Skip the active target, Flats or Calibration block. This can interrupt the current frame and discard the rest of the block. Observe state after acceptance. |
+| `update_sequence_run_fields` | Observe `paused`, then call `pause_sequence` with a fresh intent under this control to hold the run for editing. **Ara rewrites the entire saved sequence and can discard custom metadata.** Supply `confirm_rewrite=true` only after accepting this risk. Supply the saved modified_utc as base_modified_utc and 1–64 changes with child-index path, target, key and JSON value. Use target `item` with `ExposureTime` (seconds), `Gain`, `Offset`, `Binning` or `ImageType`. Other fields, conditions and triggers require offline editing. |
+
+Both Ara and NINA `TakeExposure` items require `ErrorBehavior` 2 (AbortOnError).
+Update older templates before saving or starting them. Use uppercase image types.
+Ara checks for literal `LIGHT` before waiting for dome synchronization.
+Ara ec9c78a18 migrates saved `DARKFLAT` to `DARK`. Live edits bypass this
+migration and are refused for `DARKFLAT` because the shutter would open.
+
+An automatic hold can resume without warning. The initial request to pause a running sequence does not establish edit permission. Confirm the hold with a new pause intent after Ara reports paused. After a resume attempt, use a fresh pause intent before editing again. Run edits require a paused state because Ara applies changes individually and a running exposure can observe a value before rollback. Edits require the exact ec9c78a18 build because older daemons can ignore
+the revision. Use only X and Y for binning. Change filters and flat exposure ranges offline.
+Camera edits must fit current exposure, gain, offset and binning limits. Live edits
+cannot change loop counts, retry counts or error handling. An incomplete saved edit receipt leaves the result unknown.
+
+The two mutations require control, intent, sequence and expected run IDs. Re-read
+the saved plan after a conflict. If persistence fails the live tree may already
+have changed. Reconcile before making another edit.
