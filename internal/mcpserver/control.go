@@ -198,6 +198,7 @@ type ControlManager struct {
 	reconnectMaxInterval time.Duration
 	reconnectWindow      time.Duration
 	socketActive         bool
+	runTransition        sync.Mutex
 	normal               chan struct{}
 	interrupt            chan struct{}
 	intents              map[string]*mutationIntent
@@ -823,6 +824,17 @@ func (m *ControlManager) DispatchMutation(ctx context.Context, request MutationR
 	}
 	m.mu.Unlock()
 
+	// Ara addresses stops by sequence ID. A replacement start must not race
+	// the expected-run check and dispatch, even across the two command lanes.
+	if request.Kind == MutationStartRun || (request.Kind == MutationInterrupt && request.ExpectedRunID != "") {
+		if !m.runTransition.TryLock() {
+			if tracked {
+				m.forgetMutationIntent(request.IntentID, entry, MutationReceipt{Outcome: ara.OutcomeFailed, ErrorClass: "busy"})
+			}
+			return MutationReceipt{}, errMutationBusy
+		}
+		defer m.runTransition.Unlock()
+	}
 	lane := m.normal
 	if request.Kind == MutationInterrupt {
 		lane = m.interrupt

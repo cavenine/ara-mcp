@@ -6,7 +6,9 @@ and dated headings. No release has been published.
 ## Unreleased
 
 ### Added
+- Send bodyless POSTs with explicit zero length so Ara accepts immediate pause.
 - Respect Ara WebSocket capacity delays, surface bounded refusals and block unverified mount moves. Add deferred pause and stop controls.
+- Reject overlapping starts and run-targeted stops so a replacement run cannot receive an earlier stop.
 
 
 - Restyle the optional resource dashboard with an astronomy-inspired, responsive

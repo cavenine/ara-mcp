@@ -117,11 +117,11 @@ func runToolName(action string) string {
 func actionDescription(action string) string {
 	switch action {
 	case "pause":
-		return "Pause immediately by default. Ara can discard an in-flight exposure and repeat it on resume. Flat sets and flips finish first. Check state for actual suspension."
+		return "Immediate pause cancels a pending stop after frame. Ara can discard an in-flight exposure and repeat it on resume. Flat sets and flips finish first. Check state for actual suspension."
 	case "resume":
 		return "Resume with optional recenter and refocus disabled. Recovery may restart tracking, slew after a failed flip or restart guiding. Check for continuing safety holds."
 	case "stop_after_frame":
-		return "Request a stop after the current exposure is filed. Check state until stopped."
+		return "Finish a running TakeExposure frame before stopping. Otherwise stop immediately, including while paused. Watch for a terminal state or a pause. Immediate pause cancels this request."
 	case "stop":
 		return "Ask Ara to stop the specified active run, then return its accepted receipt and an immediate state observation."
 	default:

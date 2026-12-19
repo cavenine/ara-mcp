@@ -104,9 +104,14 @@ disabled by default and requires Basic authentication even on loopback.
 
 ### Pausing a run on Ara ec9c78a18
 
+A start and a run-specific interrupt cannot overlap. Read current run state
+after a busy response. Emergency stop remains independent of starts.
+Immediate pause cancels a pending deferred stop. Watch for paused or terminal
+state after requesting a stop. Do not assume the run must reach stopped.
 Immediate pause can discard an exposure and repeat it on resume. For an
 exposure that should finish, use `pause_sequence` with `after_frame: true`
 on the exact reviewed build. Flat sets and flips may finish first.
-`stop_sequence_after_frame` requests a deferred stop. Supply control, intent,
+`stop_sequence_after_frame` defers stopping only during a running TakeExposure
+step. A paused run or a run between exposures stops immediately. Supply control, intent,
 sequence and expected run IDs. Check state after acceptance. Resume can
 restart tracking and guiding or slew back after a flip, or remain held.
