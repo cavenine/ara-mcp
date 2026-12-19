@@ -61,6 +61,9 @@ func testPreview(t *testing.T, name, path string) {
 			if r.Method != "GET" || r.URL.Path != "/api/v1"+path {
 				t.Errorf("bad preview route %s", r.URL)
 			}
+			if name == "get_bahtinov_frame" {
+				w.Header().Set("X-Frame-Seq", "42")
+			}
 			w.WriteHeader(status)
 			if status == 200 {
 				w.Write([]byte{255, 216, 255, 217})
@@ -71,6 +74,12 @@ func testPreview(t *testing.T, name, path string) {
 			t.Fatalf("%s response %v %v", name, result, err)
 		}
 		if status == 200 {
+			if name == "get_bahtinov_frame" {
+				b, _ := json.Marshal(result.StructuredContent)
+				if !strings.Contains(string(b), `"frame_seq":42`) {
+					t.Fatalf("missing frame identity %s", b)
+				}
+			}
 			image, ok := result.Content[0].(*mcp.ImageContent)
 			if !ok || image.MIMEType != "image/jpeg" {
 				t.Fatal("missing JPEG")

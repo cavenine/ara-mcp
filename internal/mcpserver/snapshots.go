@@ -16,14 +16,15 @@ import (
 func registerSnapshots(server *mcp.Server, instrumentation toolInstrumentation, client *ara.Client) {
 	preview := func(name, description string, source ara.PreviewSource) {
 		registerImageTool(server, instrumentation, &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)}}, func(ctx context.Context, _ struct{}) ([]byte, any, error) {
-			b, err := client.RigPreview(ctx, source, requestID(ctx))
+			b, seq, err := client.RigPreview(ctx, source, requestID(ctx))
 			return b, struct {
-				Available bool `json:"available"`
-				Size      int  `json:"size_bytes"`
-			}{len(b) > 0, len(b)}, err
+				Available bool   `json:"available"`
+				Size      int    `json:"size_bytes"`
+				FrameSeq  *int64 `json:"frame_seq,omitempty"`
+			}{len(b) > 0, len(b), seq}, err
 		})
 	}
-	preview("get_bahtinov_frame", "Read a bounded mask focus JPEG. Check state for crop coordinates.", ara.MaskPreview)
+	preview("get_bahtinov_frame", "Read a bounded mask focus JPEG. Match frame_seq to state before mapping preview pixels to the full binned frame.", ara.MaskPreview)
 	preview("get_session_stack_frame", "Get a bounded Session stack JPEG, unavailable before a frame is ready.", ara.SessionPreview)
 	preview("get_liveview_stack_frame", "Get a bounded LiveView stack JPEG, unavailable before a frame is ready.", ara.LiveViewPreview)
 	register := func(name, description string, read func(context.Context, string) (jsontext.Value, ara.Result, error)) {
@@ -38,6 +39,9 @@ func registerSnapshots(server *mcp.Server, instrumentation toolInstrumentation, 
 			return data, nil
 		})
 	}
+	register("get_rotator_status", "Read rotator connection and motion state, with mechanical and sky angles in degrees.", func(ctx context.Context, id string) (jsontext.Value, ara.Result, error) {
+		return client.GetDeviceStatusWithRequestID(ctx, ara.DeviceRotator, id)
+	})
 	register("get_preflight_checklist", "Read today's Ara readiness checks, warnings, UTC flip estimates and site-local unattended window. Start checks still apply.", client.PreflightChecklist)
 	register("get_mount_verification", "Read plate-solve availability and camera choice without moving or syncing the mount.", client.MountVerification)
 	register("get_end_night_status", "Read end-of-night steps and cancellation status.", client.EndNightStatus)
