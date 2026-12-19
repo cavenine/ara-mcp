@@ -56,7 +56,7 @@ evidence. T02's Ara HTTP client, T03's stdio server/read tools, T04's control ph
 T05's sequence authoring, T06's sequence execution, T07's manual equipment tools, and
 T09's authenticated Streamable HTTP transport, T10's RPi4/OmniSim deployment checks,
 T12's resource dashboard/exports, and T13's diagnostics listener are implemented.
-T08's live daemon validation remains pending; T11 release preparation is complete, but
+T08 passed live daemon checks with OmniSim. T11 release preparation is complete, but
 no release has been published and Ara compatibility limits remain documented.
 
 The call flow is always:

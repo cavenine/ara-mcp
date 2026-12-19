@@ -159,8 +159,9 @@ and read its compatibility limits before running a plan.
   live; no autofocus/guide-focus mutation, plate solve, centering, or physical device
   action was exercised.
 - Ara `ec9c78a18` adds frame-aware controls, run edits, equipment and focus
-  commands, stacking, guiding and planning tools. See the [tool reference](docs/tools.md)
-  and [December simulator evidence](docs/api-contracts.md#isolated-omnisim-run-2026-12-18) for the tested subset.
+  commands, stacking, guiding and planning tools. See the [tool reference](docs/tools.md),
+  [December simulator evidence](docs/api-contracts.md#isolated-omnisim-run-2026-12-18)
+  and [recovery checks](docs/api-contracts.md#recovery-checks-on-merged-main-2026-12-19) for the tested subset.
   Pause after frame and non-LIGHT manual exposures require the exact reviewed SHA.
 - Earlier Ara `29f72ea` was installed on the Pi for an owned-session exposure-event check;
   the simulator event reached the MCP event snapshot with its frame ID and timing. Fault,

@@ -1,7 +1,7 @@
 # ara-mcp implementation plan
 
-**Status:** T00–T07 and T09–T18 are complete; T08 is implemented with live daemon
-validation still pending. T11 release preparation is complete. This plan tracks delivery
+**Status:** T00–T18 are complete. T08 used a live daemon with simulated equipment.
+T11 release preparation is complete. This plan tracks delivery
 status and acceptance evidence;
 it is not itself an implemented capability list. The planned first adapter version is
 `v0.1.0`; no tag or release is published.
@@ -123,7 +123,7 @@ requires implemented deliverables and recorded verification, not merely a design
 | T05 | [Sequence authoring](#t05-sequence-authoring) | Complete — authoring tools, adapter palette check, template/create/update round trips, conflict handling, recipe, and pinned LRGB evidence are recorded below | T04 |
 | T06 | [Sequence execution](#t06-sequence-execution) | Complete — live Ara/OmniSim lifecycle and device preflight verified on the RPi4 build; current-master/release compatibility remains under O1 | T05 |
 | T07 | [Manual equipment tools](#t07-manual-equipment-tools) | Complete — Ara client/tool contracts, capability/run preflight, interrupt lane, fake-Ara/MCP tests, and repository checks passed; no live-device claim | T04, T06 |
-| T08 | [Progress, events, and image previews](#t08-progress-events-and-image-previews) | Implemented; contract tests pass, live T08 daemon check remains pending | T06, T07 |
+| T08 | [Progress, events, and image previews](#t08-progress-events-and-image-previews) | Complete — contract tests and live Ara/OmniSim recovery checks passed | T06, T07 |
 | T09 | [Streamable HTTP deployment](#t09-streamable-http-deployment) | Complete — authenticated SDK transport, committed-header fault accounting, and independent concurrent sessions verified with SDK v1.8.0; no named third-party host or target-board claim | T03, T04, T13 |
 | T12 | [Resource dashboard and exports](#t12-resource-dashboard-and-exports) | Complete — bounded sampler/history, local Datastar page/SSE, live/archive CSV/JSONL exports, CPU/RSS charts, and a newest-first Ara event table with bounded equipment identity and event context; no extra WebSocket is opened. Config limits, range/gap reporting, and browser behavior are verified; T10 records RPi4 load and remote TLS checks. | T03, T13, T08 |
 | T10 | [Deployment and end-to-end validation](#t10-deployment-and-end-to-end-validation) | Complete for the measured RPi4/OmniSim deployment: systemd, live stdio/HTTP, active-run recovery, pprof, remote TLS browser, and bounded resource stress verified. Pi 3/physical/trusted-CA claims are excluded; O5 records remaining resource limits. | T05–T09, T12, T13 |
@@ -643,10 +643,15 @@ refusal while running and paused-run edits with 200, 409, 422 and uncertain pers
 
 ### T08 Progress, events, and image previews
 
+**2026-12-19 completion (#50, #51).** The [recovery checks](api-contracts.md#recovery-checks-on-merged-main-2026-12-19)
+covered unexpected tracking loss, a refused flip that stayed paused after
+acceptance, duplicate terminal replay, cursor expiry, REST reconciliation and
+control expiry on Ara ec9c78a18 with OmniSim v0.4.0. These are simulator results.
+
 **2026-12-18 follow-up (#40).** See the [December simulator evidence](api-contracts.md#isolated-omnisim-run-2026-12-18) for the
 ec9c78a18 daemon, isolated setup, actual frame counts, stop results, refusal,
-terminal failure and process restart. An unexpected tracking or flip hold remains
-open. The accepted-but-paused case, concurrent halts, cancellation and read limits
+terminal failure and process restart. An unexpected tracking or flip hold remained
+open at that point. The accepted-but-paused case, concurrent halts, cancellation and read limits
 passed against fake Ara with Go 1.27 vet, shuffled race tests and build.
 
 **Implementation status (2026-10-05):** added Ara job status and cursor-paged frame
@@ -675,13 +680,13 @@ Focused GREEN commands: `go test -count=1 -run
 '^(TestGetJobStatusUsesAraContract|TestFramePreviewReturnsBoundedImageBytes|TestFrameThumbnailRejectsResponseAboveOneMiB|TestFrameCatalogUsesAraCursorAndDetailRoutes|TestFrameListRejectsUnboundedPageParameters|TestMaintainControlWebSocketDeliversAraEvents|TestMaintainControlWebSocketReportsExpiredResumeAsGap)$'
 ./internal/ara` and `go test -count=1 -run
 '^(TestFramePreviewReturnsMCPImageContent|TestControlManagerRetainsBoundedDeduplicatedAraEvents|TestGetServerContext)$'
-./internal/mcpserver`. The live T08 event-resume/REST fallback flow has not been run
+./internal/mcpserver`. The live T08 event-resume/REST fallback flow had not yet been run
 against an Ara daemon; Ara job state remains ephemeral and lost event history requires
 the caller to reconcile through current-state REST readers.
 Final repository checks passed: `gofmt -l .`, `go mod tidy -diff`, `go mod verify`,
 `go vet ./...`, `go test -race -shuffle=on -count=1 ./...`, `go build ./...`, and
 `git diff --check`; cross-builds passed for Linux amd64/arm64, Darwin amd64/arm64,
-and Windows amd64. No target-board resource or live Ara T08 claim is made.
+and Windows amd64. No target-board resource or live Ara T08 claim was made in October.
 
 **Goal:** let the agent inspect long-running work and captured results.
 

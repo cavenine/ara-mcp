@@ -446,6 +446,81 @@ commits `d6d5b53` and `767bdef`. Earlier control checks ran before profile setup
 
 A deliberate tracking-off command during pause did not reproduce an unexpected
 tracking loss. Resume proceeded. The continued hold after HTTP 202 is covered
-by `TestResumeAcceptedStillHeld` using a fake Ara. A real flip hold, unexpected
-tracking loss, WebSocket replay expiry, physical motion and imaging remain
-unverified on this build. Process restart and WebSocket replay are separate cases.
+by `TestResumeAcceptedStillHeld` using a fake Ara. This December 18 run left flip holds,
+unexpected tracking loss, WebSocket replay expiry, physical motion and imaging
+unverified. Process restart and WebSocket replay are separate cases.
+
+#### Recovery checks on merged main, 2026-12-19
+
+The stdio probes for [#50](https://github.com/cavenine/ara-mcp/issues/50)
+and [#51](https://github.com/cavenine/ara-mcp/issues/51) used
+[ara-mcp d95644c](https://github.com/cavenine/ara-mcp/commit/d95644c77aa4143205548d0a64abe7f14b23c5b1)
+and [Ara ec9c78a18](https://github.com/open-astro/openastro-ara/tree/ec9c78a18c88629bcdbca36e9345b2766b322574).
+Ara reported 0.0.1 and .NET 10.0.14 in a network-isolated Ubuntu 24.04.5 x64
+container. The build used SDK 11.0.100 and the pinned submodules. OmniSim v0.4.0
+provided camera, telescope and filter wheel 0. The disposable profile used
+`/tmp/captures`. All fault injection was confined to this simulator.
+No physical pointing, clearance, imaging or target-board performance was tested.
+
+**Resume after an unexpected tracking loss.** With tracking on and
+`on_tracking_lost=pause`, start a loop of eight-second LIGHT exposures.
+A local fixture reported tracking off in telescope status reads without
+sending a tracking command. Ara detected three consecutive off readings.
+Run `1cfa9b1b-a17f-4c70-a930-0755951d8b40` progressed from `running` through
+`paused` to `pausedawaitinguser`. The state and `sequence.paused` event 29
+carried `tracking_lost`. After removing the readback fault, one
+`resume_sequence` returned `accepted`. The same run was `running`, the
+reason cleared, event 33 was `sequence.resumed`, and a mount read showed
+tracking on. The fixture restored the real simulator readback before resume,
+so this does not establish that a mount with a persistent fault can recover.
+
+**Resume after a refused meridian flip.** The adapter's supported authoring
+palette excludes triggers. Before acquiring MCP control, the fixture created
+and started an Ara-native plan through Ara REST with a meridian flip trigger,
+three LIGHT exposures and no return target. At the simulated equatorial site
+the mount was tracking near transit. The profile used a 0–30 minute flip
+window, pier-side timing disabled and an 80° clearance limit. Ara predicted
+89° and refused the flip before motion. The run entered `pausedawaitinguser`
+with `meridian_refused`.
+
+With MCP control and the tracking-off readback fault applied, the request log
+showed one resume POST for run `56a3ae2b-8fd2-435d-a787-48ef70fe2103`.
+The receipt said `accepted`. Both the immediate state and a separate read
+one second later still showed `pausedawaitinguser` and `meridian_refused`.
+The new `current_instruction_description` explained that the mount was no
+longer tracking and needed checking before another resume. Ara emitted
+`sequence.paused` at 1128. There was no automatic retry or resume event.
+The probe explicitly aborted the held run. See
+[Ara's failed-flip checks](https://github.com/open-astro/openastro-ara/blob/ec9c78a18c88629bcdbca36e9345b2766b322574/OpenAstroAra.Server/Services/SequencerService.FlipResume.cs#L89-L139).
+
+**Replay within the window.** A loopback proxy withheld sequenced events
+after cursor 46 during a three-second LIGHT exposure, then closed the owned
+WebSocket after completion. On reconnect Ara returned `resumed=true` and
+`missed_events=8` (47–54). The adapter reported no gap and one
+`sequence.complete` at 53 for run `b594b043-667e-419f-b07a-5a7eb4332c99`.
+In a second run (`c4ce0ad8-2938-44ef-b790-8ecf23c44af8`), the proxy sent
+the replayed completion at 1086 twice. The snapshot contained one copy.
+The REST state check matched the run ID. Neither reconnect repeated start.
+
+**Replay outside the window.** After a heartbeat, withhold sequenced events
+at 2186 during a loop of 12-second LIGHT exposures. On this disposable
+profile only, the fixture wrote back the same stretch defaults 1,001 times
+with `If-Match`, advancing Ara's cursor to 3197, past its
+[1,000-event window](https://github.com/open-astro/openastro-ara/blob/ec9c78a18c88629bcdbca36e9345b2766b322574/OpenAstroAra.Server/Endpoints/WebSocketEndpoints.cs#L579-L633).
+The proxy cut the socket and briefly delayed reconnect. The snapshot became
+`stale=true`. Ara then returned `resumed=false` with `resume_token_expired`.
+The adapter showed `gap=true` at 2186. With an active socket and a recent
+heartbeat, `stale` was already false. A later sample at 3207 still showed
+the gap and counted 1,011 dropped events. An explicit `get_sequence_state`
+read returned `running` for the original run
+`e104d4f3-c5b5-4aab-b839-09fe43bb36ee`. No completion appeared for it.
+Only an explicit abort stopped the run.
+
+**Control expiry.** In a separate run the proxy cut the socket, blocked
+reconnect identity reads and returned HTTP 503 for the adapter's disconnect
+request. Ara still reported a connected session after 55 seconds and none
+after 66 seconds. Once connectivity returned, the event snapshot was stale.
+A read showed run `629a6bb3-273e-41d2-99a9-76026ba98f9d` still running.
+A pause with the old control ID failed without a pause POST. The request
+log showed no new connect until a fresh stdio client explicitly began
+control. That client verified the same running ID and aborted it once.
