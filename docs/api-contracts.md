@@ -49,6 +49,15 @@ requires the current control ID. The adapter checks these locally; Ara does not
 enforce this contract for legacy REST mutations. Operation acceptance is never
 reported as physical completion.
 
+**Emergency stop on Ara ec9c78a18.** The emergency-stop row below records
+the legacy parking contract only. On this build Ara stops the mount in place
+and reports `mount_stopped` and `cooler_off` alongside the common rung results.
+The adapter includes these fields and legacy `park_requested` only when supplied.
+Inspect `failed_rungs` and read equipment state before deciding what to do next.
+A concurrent trigger reports `already_in_progress` and an unknown outcome until the original stop can be reconciled.
+A valid report includes either `mount_stopped` or legacy `park_requested`, even when false.
+A missing or incomplete report leaves the stop outcome unknown. Check the rig before acting.
+
 | MCP tool | Ara route(s) | Input and result contract | Classification / evidence |
 | --- | --- | --- | --- |
 | `get_server_context` | `GET /server/info`, `/server/versions`, `/server/state` | No arguments. Return identity, version/API surface, and state snapshot; keep version and server identity distinct. | Read-only. `/server/versions` is a service implementation; compatibility fields and identity stability need live verification. |

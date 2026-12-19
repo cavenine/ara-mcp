@@ -6,6 +6,7 @@ package ara
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"net/http"
 	"strconv"
 )
@@ -46,12 +47,14 @@ type BatchJob struct {
 
 // EmergencyStopResult reports Ara's best-effort stop ladder, rung by rung.
 type EmergencyStopResult struct {
-	AlreadyInProgress bool     `json:"already_in_progress"`
-	RunsAborted       int      `json:"runs_aborted"`
-	ExposureAborted   bool     `json:"exposure_aborted"`
-	GuidingStopped    bool     `json:"guiding_stopped"`
-	ParkRequested     bool     `json:"park_requested"`
-	FlatPanelLightOff bool     `json:"flat_panel_light_off"`
+	AlreadyInProgress *bool    `json:"already_in_progress"`
+	RunsAborted       *int     `json:"runs_aborted"`
+	ExposureAborted   *bool    `json:"exposure_aborted"`
+	GuidingStopped    *bool    `json:"guiding_stopped"`
+	MountStopped      *bool    `json:"mount_stopped,omitzero"`
+	CoolerOff         *bool    `json:"cooler_off,omitzero"`
+	ParkRequested     *bool    `json:"park_requested,omitzero"` // Legacy Ara only.
+	FlatPanelLightOff *bool    `json:"flat_panel_light_off"`
 	FailedRungs       []string `json:"failed_rungs"`
 }
 
@@ -169,5 +172,19 @@ func (c *Client) DitherGuiderWithRequestID(ctx context.Context, pixels float64, 
 func (c *Client) EmergencyStopWithRequestID(ctx context.Context, requestID string) (EmergencyStopResult, Result, error) {
 	var response EmergencyStopResult
 	result, err := c.do(ctx, request{Method: http.MethodPost, Route: "/server/emergency-stop", RequestID: requestID}, &response)
-	return response, result, err
+	if err != nil {
+		return EmergencyStopResult{}, result, err
+	}
+	if result.Status != http.StatusOK || response.AlreadyInProgress == nil ||
+		(response.MountStopped == nil && response.ParkRequested == nil) ||
+		response.RunsAborted == nil || *response.RunsAborted < 0 || response.ExposureAborted == nil ||
+		response.GuidingStopped == nil || response.FlatPanelLightOff == nil || response.FailedRungs == nil {
+		result.Outcome = OutcomeUnknown
+		return EmergencyStopResult{}, result, &RequestError{Class: "decode", Outcome: OutcomeUnknown, cause: errors.New("missing or invalid Ara emergency stop report")}
+	}
+	// Ara ignores a concurrent trigger. The first stop's outcome is still unknown.
+	if *response.AlreadyInProgress {
+		result.Outcome = OutcomeUnknown
+	}
+	return response, result, nil
 }

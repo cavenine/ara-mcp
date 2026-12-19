@@ -121,7 +121,7 @@ func registerManualEquipmentTools(server *mcp.Server, instrumentation toolInstru
 	register("start_guiding", "Ask Ara to start guiding. The accepted operation is not proof that guiding has started; inspect guider status.", "guider", nil, nil, false)
 	register("stop_guiding", "Ask Ara to stop guiding. The accepted operation is not proof that guiding has stopped; inspect guider status.", "guider", nil, nil, false)
 	register("dither_guiding", "Ask Ara to dither the guider by the requested amplitude in pixels. The accepted operation is not proof that dithering has finished.", "guider", map[string]*jsonschema.Schema{"pixels": {Type: "number", Description: "Dither amplitude in pixels; must be finite and positive"}}, []string{"pixels"}, false)
-	register("emergency_stop", "Run Ara's synchronous best-effort emergency-stop ladder. The response reports which rungs Ara completed or failed; it can abort sequences, exposures, guiding, park the mount, and switch off a flat panel.", "", nil, nil, true)
+	register("emergency_stop", "Run Ara’s synchronous best-effort emergency stop. Current Ara stops the mount in place and can disable cooling. Older daemons may request parking. Inspect failed_rungs and device state before assuming the rig is safe.", "", nil, nil, true)
 }
 
 func runEquipmentAction(ctx context.Context, instrumentation toolInstrumentation, client *ara.Client, control *ControlManager, operation, device string, input equipmentInput, interrupt bool) (EquipmentActionResult, error) {
@@ -188,7 +188,9 @@ func runEquipmentAction(ctx context.Context, instrumentation toolInstrumentation
 		case "emergency_stop":
 			var stop ara.EmergencyStopResult
 			stop, result, err = client.EmergencyStopWithRequestID(ctx, requestID(ctx))
-			output.EmergencyStop = &stop
+			if err == nil {
+				output.EmergencyStop = &stop
+			}
 		}
 		receipt := araMutationReceipt(result, err)
 		if err == nil && result.Outcome != ara.OutcomeAccepted && operation != "emergency_stop" {

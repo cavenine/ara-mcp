@@ -79,7 +79,7 @@ representative operations listed in T10 have simulator evidence.
 | `start_guiding`, `stop_guiding`, `dither_guiding` | PHD2 guider actions; dither amplitude is in pixels. |
 | `start_guide_focus`, `stop_guide_focus` | Start/stop Ara's guide-camera focus loop through its lease; status/frame reads are separate. |
 | `center_on_coordinates`, `cancel_centering_job` | Start Ara's asynchronous coordinate-centering job or request cancellation of a queued/running centering job. The cancel tool returns an immediate Ara job-state observation; neither acceptance nor job cancellation proves the mount is stationary. |
-| `emergency_stop` | Request Ara's synchronous best-effort emergency-stop ladder. |
+| `emergency_stop` | Request Ara's synchronous best-effort emergency-stop ladder. Ara ec9c78a18 stops the mount in place and may turn off cooling. Check failed rungs. |
 
 Autofocus cancel/recalibration and guide-camera focus start/stop require the current
 control ID and a new intent ID. Recalibration is refused during an active sequence or
