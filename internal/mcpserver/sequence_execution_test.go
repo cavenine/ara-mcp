@@ -644,6 +644,37 @@ func TestEditFields(t *testing.T) {
 	}
 }
 
+func TestResumeAcceptedStillHeld(t *testing.T) {
+	const id = "7db1118d-57d9-4657-9779-8e1e619b12c4"
+	const run = "c216e1ba-1929-4c2a-9b14-a8da3777dd42"
+	var posted atomic.Bool
+	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/sequences/" + id + "/state":
+			detail := `"reason_code":"tracking_lost"`
+			if posted.Load() {
+				detail = `"reason_code":null,"current_instruction_description":"Conditions are unsafe, so the mount stays parked. Press Resume when it is safe"`
+			}
+			fmt.Fprintf(w, `{"sequence_id":%q,"run_id":%q,"state":"paused",%s}`, id, run, detail)
+		case "POST /api/v1/sequences/" + id + "/resume":
+			if posted.Swap(true) {
+				t.Error("repeated resume")
+			}
+			w.WriteHeader(http.StatusAccepted)
+		default:
+			t.Errorf("unexpected %s", r.URL)
+		}
+	})
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "resume_sequence", Arguments: map[string]string{"control_id": "control-01", "intent_id": "resume-01", "sequence_id": id, "expected_run_id": run}})
+	if err != nil || result.IsError {
+		t.Fatalf("resume %v, %v", result, err)
+	}
+	b, err := json.Marshal(result.StructuredContent)
+	if err != nil || !bytes.Contains(b, []byte(`"outcome":"accepted"`)) || !bytes.Contains(b, []byte(`"state":"paused"`)) || bytes.Contains(b, []byte("tracking_lost")) || !bytes.Contains(b, []byte(`"current_instruction_description":"Conditions are unsafe`)) {
+		t.Fatalf("resume observation %s %v", b, err)
+	}
+}
+
 func TestUnsafeRunEdit(t *testing.T) {
 	const id = "7db1118d-57d9-4657-9779-8e1e619b12c4"
 	const run = "c216e1ba-1929-4c2a-9b14-a8da3777dd42"

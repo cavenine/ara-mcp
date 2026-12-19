@@ -102,6 +102,13 @@ exports and the optional bounded archive are described in the
 access; remote access requires separate credentials and TLS. Native pprof is
 disabled by default and requires Basic authentication even on loopback.
 
+### Checking completion
+
+Inspect `reason_code` on `get_sequence_state` and recent events even when the
+state says `completed`. In the [December simulator evidence](api-contracts.md#isolated-omnisim-run-2026-12-18), a camera disconnect produced
+`instruction_failed` alongside `completed`. After reconnecting, read the run ID
+and state again before explicitly claiming control or sending another command.
+
 ### Pausing a run on Ara ec9c78a18
 
 A start and a run-specific interrupt cannot overlap. Read current run state

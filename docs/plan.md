@@ -629,8 +629,8 @@ The pause, stop and abort framing test failed with chunked empty requests and
 passed with explicit zero-length POSTs in TestSequenceExecutionRequests.
 
 Hardware-free tests against Ara ec9c78a18 contracts cover frame controls,
-mount trust, 4xx refusals and capacity backoff. Explicit pose verification
-and live checks remain pending.
+mount trust, 4xx refusals and capacity backoff. The trusted-mount refusal is covered in the December T08 check.
+Successful solve verification still needs a suitable rig.
 
 ### T06 planning follow-up (#29, #30)
 
@@ -642,6 +642,12 @@ Mock MCP checks cover a saved plan, checklist, asynchronous target skip and
 refusal while running and paused-run edits with 200, 409, 422 and uncertain persistence failure.
 
 ### T08 Progress, events, and image previews
+
+**2026-12-18 follow-up (#40).** See the [December simulator evidence](api-contracts.md#isolated-omnisim-run-2026-12-18) for the
+ec9c78a18 daemon, isolated setup, actual frame counts, stop results, refusal,
+terminal failure and process restart. An unexpected tracking or flip hold remains
+open. The accepted-but-paused case, concurrent halts, cancellation and read limits
+passed against fake Ara with Go 1.27 vet, shuffled race tests and build.
 
 **Implementation status (2026-10-05):** added Ara job status and cursor-paged frame
 list/detail readers, 1 MiB-bounded JPEG thumbnails as MCP image content, and a

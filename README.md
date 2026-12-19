@@ -158,7 +158,11 @@ and read its compatibility limits before running a plan.
   fault-page reading, guide-focus status, and plate-solver database status were probed
   live; no autofocus/guide-focus mutation, plate solve, centering, or physical device
   action was exercised.
-- Current Ara `29f72ea` was installed on the Pi for an owned-session exposure-event check;
+- Ara `ec9c78a18` adds frame-aware controls, run edits, equipment and focus
+  commands, stacking, guiding and planning tools. See the [tool reference](docs/tools.md)
+  and [December simulator evidence](docs/api-contracts.md#isolated-omnisim-run-2026-12-18) for the tested subset.
+  Pause after frame and non-LIGHT manual exposures require the exact reviewed SHA.
+- Earlier Ara `29f72ea` was installed on the Pi for an owned-session exposure-event check;
   the simulator event reached the MCP event snapshot with its frame ID and timing. Fault,
   autofocus, guide-focus, and plate-solving/centering tools have contract tests, not live
   operation evidence.
