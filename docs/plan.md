@@ -617,6 +617,21 @@ source/behavior compatibility remains bounded to pinned master commit
 `6374eede73383851486e6fb498a3311a3be58d82`; release and physical-rig verification
 remain outstanding under O1/T10.
 
+### T04–T07 compatibility (#24–27)
+
+TestTargetedStopBlocksReplacementStart reproduced a start during session
+verification and passed after interlocking starts with targeted interrupts.
+
+TestCapacityRecovery detected a premature reconnect with the delay removed
+and passed with a one-second Retry-After inside the recovery window.
+
+The pause, stop and abort framing test failed with chunked empty requests and
+passed with explicit zero-length POSTs in TestSequenceExecutionRequests.
+
+Hardware-free tests against Ara ec9c78a18 contracts cover frame controls,
+mount trust, 4xx refusals and capacity backoff. Explicit pose verification
+and live checks remain pending.
+
 ### T08 Progress, events, and image previews
 
 **Implementation status (2026-10-05):** added Ara job status and cursor-paged frame

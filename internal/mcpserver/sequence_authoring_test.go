@@ -349,13 +349,17 @@ func TestSupportedSequencePaletteAcceptsBoundedLRGBBlock(t *testing.T) {
 
 func newSequenceAuthoringTestSession(t *testing.T, upstreamHandler http.HandlerFunc) (*mcp.ClientSession, *bytes.Buffer) {
 	t.Helper()
+	return sequenceSessionAt(t, "build-01", upstreamHandler)
+}
+func sequenceSessionAt(t *testing.T, sha string, upstreamHandler http.HandlerFunc) (*mcp.ClientSession, *bytes.Buffer) {
+	t.Helper()
 	const sessionHostname = "sequence-authoring-test"
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/server/info":
 			_, _ = io.WriteString(w, `{"server_uuid":"server-01","version":"1.0.0","api":"v1"}`)
 		case "/api/v1/server/versions":
-			_, _ = io.WriteString(w, `{"daemon_version":"1.0.0","daemon_git_sha":"build-01","api_surfaces":[{"name":"rest","version":"1.0.0"}]}`)
+			_, _ = io.WriteString(w, `{"daemon_version":"1.0.0","daemon_git_sha":"`+sha+`","api_surfaces":[{"name":"rest","version":"1.0.0"}]}`)
 		case "/api/v1/server/state":
 			_, _ = io.WriteString(w, `{"server_uuid":"server-01","current_profile_id":"profile-01","ws_resume_token":"0"}`)
 		case "/api/v1/server/session":
@@ -379,7 +383,7 @@ func newSequenceAuthoringTestSession(t *testing.T, upstreamHandler http.HandlerF
 	control.controlID = "control-01"
 	control.identity = controlIdentity{
 		serverUUID: "server-01", serverVersion: "1.0.0", apiVersion: "v1",
-		daemonVersion: "1.0.0", daemonGitSHA: "build-01", apiSurfaces: []ara.APISurface{{Name: "rest", Version: "1.0.0"}},
+		daemonVersion: "1.0.0", daemonGitSHA: sha, apiSurfaces: []ara.APISurface{{Name: "rest", Version: "1.0.0"}},
 		profileID: "profile-01", resumeToken: "0",
 	}
 	control.session = ara.ControlSession{Hostname: sessionHostname}

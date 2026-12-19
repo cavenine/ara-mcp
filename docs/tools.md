@@ -51,6 +51,7 @@ starting are separate calls, and `begin_control` is required for mutations.
 | `create_sequence`, `update_sequence` | Save or edit a plan through Ara. Supply the required `control_id` and a new `intent_id`. |
 | `instantiate_sequence_template` | Ask Ara to instantiate a template and save the resulting plan. |
 | `start_sequence` | Re-read and preflight a saved plan, then request Ara to start it. |
+| `stop_sequence_after_frame` | Ask Ara to file the current exposure and stop. Observe run state. |
 | `pause_sequence`, `resume_sequence`, `stop_sequence`, `abort_sequence` | Request lifecycle actions against the expected current Ara run ID. |
 
 The adapter accepts only its bounded supported sequence palette. Start checks Ara
@@ -100,3 +101,17 @@ exports and the optional bounded archive are described in the
 [dashboard guide](resource-dashboard.md). Diagnostics access is separate from MCP
 access; remote access requires separate credentials and TLS. Native pprof is
 disabled by default and requires Basic authentication even on loopback.
+
+### Pausing a run on Ara ec9c78a18
+
+A start and a run-specific interrupt cannot overlap. Read current run state
+after a busy response. Emergency stop remains independent of starts.
+Immediate pause cancels a pending deferred stop. Watch for paused or terminal
+state after requesting a stop. Do not assume the run must reach stopped.
+Immediate pause can discard an exposure and repeat it on resume. For an
+exposure that should finish, use `pause_sequence` with `after_frame: true`
+on the exact reviewed build. Flat sets and flips may finish first.
+`stop_sequence_after_frame` defers stopping only during a running TakeExposure
+step. A paused run or a run between exposures stops immediately. Supply control, intent,
+sequence and expected run IDs. Check state after acceptance. Resume can
+restart tracking and guiding or slew back after a flip, or remain held.

@@ -113,8 +113,12 @@ func centerCoordinates(ctx context.Context, client *ara.Client, control *Control
 	receipt, err := control.DispatchMutation(ctx, MutationRequest{
 		ControlID: input.ControlID, IntentID: input.IntentID, Operation: "center_on_coordinates", Arguments: arguments, Kind: MutationManual,
 		Preflight: func(ctx context.Context) (RunSnapshot, error) {
-			if _, err := readConnectedDevice(ctx, client, ara.DeviceTelescope); err != nil {
+			mount, err := readConnectedDevice(ctx, client, ara.DeviceTelescope)
+			if err != nil {
 				return RunSnapshot{}, fmt.Errorf("centering requires a connected telescope: %w", err)
+			}
+			if err := checkMountTrust(mount); err != nil {
+				return RunSnapshot{}, err
 			}
 			return currentRunSnapshot(ctx, client), nil
 		},

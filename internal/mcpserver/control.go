@@ -198,6 +198,7 @@ type ControlManager struct {
 	reconnectMaxInterval time.Duration
 	reconnectWindow      time.Duration
 	socketActive         bool
+	runTransition        sync.Mutex
 	normal               chan struct{}
 	interrupt            chan struct{}
 	intents              map[string]*mutationIntent
@@ -823,6 +824,17 @@ func (m *ControlManager) DispatchMutation(ctx context.Context, request MutationR
 	}
 	m.mu.Unlock()
 
+	// Ara addresses stops by sequence ID. A replacement start must not race
+	// the expected-run check and dispatch, even across the two command lanes.
+	if request.Kind == MutationStartRun || (request.Kind == MutationInterrupt && request.ExpectedRunID != "") {
+		if !m.runTransition.TryLock() {
+			if tracked {
+				m.forgetMutationIntent(request.IntentID, entry, MutationReceipt{Outcome: ara.OutcomeFailed, ErrorClass: "busy"})
+			}
+			return MutationReceipt{}, errMutationBusy
+		}
+		defer m.runTransition.Unlock()
+	}
 	lane := m.normal
 	if request.Kind == MutationInterrupt {
 		lane = m.interrupt
@@ -1224,6 +1236,7 @@ func (m *ControlManager) reconnectControlSession(ctx context.Context, oldConnect
 		span.End()
 	}()
 	delay := m.reconnectInterval
+	var retryAfter time.Duration
 	for {
 		if recoveryContext.Err() != nil {
 			return nil, false
@@ -1300,6 +1313,9 @@ func (m *ControlManager) reconnectControlSession(ctx context.Context, oldConnect
 					if connection != nil {
 						_ = connection.CloseNow()
 					}
+					if handshake, ok := errors.AsType[*ara.WebSocketHandshakeError](reclaimErr); ok {
+						retryAfter = handshake.RetryAfter
+					}
 					if !retryControlError(reclaimErr) {
 						return nil, false
 					}
@@ -1312,7 +1328,11 @@ func (m *ControlManager) reconnectControlSession(ctx context.Context, oldConnect
 		} else if !retryControlError(err) {
 			return nil, false
 		}
-		timer := time.NewTimer(delay)
+		if deadline, ok := recoveryContext.Deadline(); ok && retryAfter >= time.Until(deadline) {
+			return nil, false
+		}
+		timer := time.NewTimer(max(delay, retryAfter))
+		retryAfter = 0
 		select {
 		case <-recoveryContext.Done():
 			timer.Stop()

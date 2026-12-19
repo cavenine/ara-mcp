@@ -65,12 +65,24 @@ type gatewayResponse struct {
 	route       string
 }
 
+// Refusal contains the machine-readable subset of Ara's problem extensions.
+type Refusal struct {
+	Reason         string   `json:"reason"`
+	PositionReason string   `json:"position_unverified_reason,omitempty"`
+	SensorHome     *bool    `json:"home_is_sensor_search,omitzero"`
+	Altitude       *float64 `json:"altitude_deg,omitzero"`
+	Limit          *float64 `json:"limit_deg,omitzero"`
+}
+
+var refusalToken = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
+
 // APIError is an Ara problem response with bounded, credential-scrubbed text.
 type APIError struct {
-	Status int
-	Type   string
-	Title  string
-	Detail string
+	Refusal *Refusal
+	Status  int
+	Type    string
+	Title   string
+	Detail  string
 }
 
 func (e *APIError) Error() string {
@@ -247,6 +259,9 @@ func (g *httpGateway) doAttempt(ctx context.Context, input request, method strin
 	}
 	if len(input.Body) > 0 {
 		request.SetHeader("Content-Type", "application/json").SetBody(bytes.Clone(input.Body))
+	} else if method == http.MethodPost {
+		// Ara treats chunked empty POSTs as bodies requiring a media type.
+		request.SetContentLength(true)
 	}
 	if query := queryValues(input.Query).Encode(); query != "" {
 		request.SetQueryString(query)
@@ -479,7 +494,19 @@ func parseAPIError(status int, body []byte) *APIError {
 			return &APIError{Status: status}
 		}
 	}
-	return &APIError{Status: status, Type: sanitizeProblemText(problem.Type), Title: sanitizeProblemText(problem.Title), Detail: sanitizeProblemText(problem.Detail)}
+	var refusal *Refusal
+	if status >= 400 && status < 500 {
+		var fields Refusal
+		if json.Unmarshal(body, &fields) == nil && refusalToken.MatchString(fields.Reason) {
+			if !refusalToken.MatchString(fields.PositionReason) {
+				fields.PositionReason = ""
+			}
+			refusal = &fields
+		} else if problem.Title == "store_unavailable" {
+			refusal = &Refusal{Reason: problem.Title}
+		}
+	}
+	return &APIError{Status: status, Refusal: refusal, Type: sanitizeProblemText(problem.Type), Title: sanitizeProblemText(problem.Title), Detail: sanitizeProblemText(problem.Detail)}
 }
 
 func sanitizeProblemText(value string) string {

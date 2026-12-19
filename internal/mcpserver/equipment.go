@@ -300,6 +300,11 @@ func preflightEquipment(ctx context.Context, client *ara.Client, operation, devi
 		}
 		return err
 	}
+	if operation == "park_telescope" || operation == "slew_telescope" && !input.Sync {
+		if err := checkMountTrust(body); err != nil {
+			return err
+		}
+	}
 	switch operation {
 	case "capture_exposure":
 		var camera struct {
@@ -424,4 +429,26 @@ func equipmentBin(value *int) int {
 		return 1
 	}
 	return *value
+}
+
+func checkMountTrust(body jsontext.Value) error {
+	var status struct {
+		Runtime struct {
+			Unverified bool   `json:"position_unverified"`
+			Reason     string `json:"position_unverified_reason"`
+		} `json:"runtime"`
+	}
+	if err := json.Unmarshal(body, &status); err != nil {
+		return fmt.Errorf("%w: invalid mount position status", errRunStateUnknown)
+	}
+	if !status.Runtime.Unverified {
+		return nil
+	}
+	reason := status.Runtime.Reason
+	switch reason {
+	case "at_home_on_connect", "pose_jump_on_reconnect", "at_home_without_command", "pose_jump_in_session", "stop_unconfirmed":
+	default:
+		reason = "unknown"
+	}
+	return fmt.Errorf("%w: mount position unverified (%s), verify in Ara before moving", errEquipmentUnavailable, reason)
 }
