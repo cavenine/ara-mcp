@@ -389,7 +389,7 @@ func rawJSONArgument(request *mcp.CallToolRequest, name string, fallback jsontex
 }
 
 func araMutationReceipt(result ara.Result, err error) MutationReceipt {
-	receipt := MutationReceipt{Outcome: result.Outcome, ReceiptID: result.ReceiptID, RetrySafe: result.RetrySafe}
+	receipt := MutationReceipt{Outcome: result.Outcome, ReceiptID: result.ReceiptID, RetrySafe: result.RetrySafe, OperationType: result.OperationType}
 	if err != nil {
 		receipt.ErrorClass = toolErrorClass(err)
 	}

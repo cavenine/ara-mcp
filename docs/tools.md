@@ -123,3 +123,11 @@ restart tracking and guiding or slew back after a flip, or remain held.
 The two mutations require control, intent, sequence and expected run IDs. Re-read
 the saved plan after a conflict. If persistence fails the live tree may already
 have changed. Reconcile before making another edit.
+
+### Observing outcomes (Ara ec9c78a18)
+
+For guiding start, stop and dither, pass the returned mutation.receipt_id as
+`operation_id` to `get_recent_ara_events`. Check guider.ok and guider.error
+on the matching guider.operation_complete event. Missing events, stale data
+and replay gaps leave completion unknown. Check guider status separately.
+A completed run with reason_code instruction_failed had failed steps.

@@ -309,6 +309,7 @@ func TestHandlerServesPinnedDatastarRuntimeLocally(t *testing.T) {
 		`aria-label="Ara server events"`,
 		`id="ara-event-rows"`,
 		`if(event.exposure){`,
+		`if(event.reason_code)`, `if(event.mount_limit)`, `if(guider.operation_id)`,
 		`guide error `,
 		`if(event.autofocus){`,
 		`final HFR `,

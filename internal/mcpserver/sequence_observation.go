@@ -53,6 +53,10 @@ func (t *sequenceObservationTracker) observe(ctx context.Context, body jsontext.
 	t.terminal.Add(ctx, 1, metric.WithAttributes(attribute.String("ara.sequence.state", state)))
 	fields := []any{"service", "ara-mcp", "version", t.version, "component", "sequence", "event", "sequence_run_terminal_observed",
 		"transport", t.transport, "request_id", requestID(ctx), "sequence_id", run.SequenceID, "run_id", run.RunID, "state", state}
+	switch run.ReasonCode {
+	case "instruction_failed", "run_failed", "target_skipped", "tracking_lost", "meridian_refused", "meridian":
+		fields = append(fields, "reason_code", run.ReasonCode)
+	}
 	if span := trace.SpanFromContext(ctx).SpanContext(); span.IsValid() {
 		fields = append(fields, "trace_id", span.TraceID().String(), "span_id", span.SpanID().String())
 	}

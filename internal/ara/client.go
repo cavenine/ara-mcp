@@ -76,11 +76,12 @@ const (
 
 // Result contains response evidence and retry classification, not inferred device state.
 type Result struct {
-	Outcome   Outcome
-	Status    int
-	RequestID string
-	ReceiptID string
-	RetrySafe bool
+	OperationType string
+	Outcome       Outcome
+	Status        int
+	RequestID     string
+	ReceiptID     string
+	RetrySafe     bool
 }
 
 // ControlSession contains Ara's session capability. SessionID must remain private

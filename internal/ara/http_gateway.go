@@ -303,10 +303,15 @@ func (g *httpGateway) doAttempt(ctx context.Context, input request, method strin
 	}
 	if response.isAccepted && len(response.body) > 0 {
 		var receipt struct {
-			OperationID string `json:"operation_id"`
+			OperationID   string `json:"operation_id"`
+			OperationType string `json:"operation_type"`
 		}
 		if json.Unmarshal(response.body, &receipt) == nil {
 			response.result.ReceiptID = safeRequestID(receipt.OperationID)
+			switch receipt.OperationType {
+			case "guider.start", "guider.stop", "guider.dither":
+				response.result.OperationType = receipt.OperationType
+			}
 		}
 	}
 	return response, nil

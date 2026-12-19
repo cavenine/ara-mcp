@@ -6,6 +6,8 @@ and dated headings. No release has been published.
 ## Unreleased
 
 ### Added
+- Surface run failure reasons, flip and mount holds, and match guider completion events by operation ID.
+
 - Read sequence plans and daily checklists, skip targets and edit live sequence settings with revision checks.
 
 - Respect Ara WebSocket capacity delays, surface bounded refusals and block unverified mount moves. Add deferred pause and stop controls.

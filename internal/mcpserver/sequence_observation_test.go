@@ -4,9 +4,10 @@
 package mcpserver
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
-	"io"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -21,13 +22,17 @@ func TestTerminalRunObservationsAreCountedOnceWithoutIDLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var logs bytes.Buffer
 	tracker := &sequenceObservationTracker{
 		seen: make(map[string]struct{}), terminal: metrics.terminalRuns,
-		logger: slog.New(slog.NewTextHandler(io.Discard, nil)), version: "test", transport: "stdio",
+		logger: slog.New(slog.NewTextHandler(&logs, nil)), version: "test", transport: "stdio",
 	}
-	const state = `{"sequence_id":"7db1118d-57d9-4657-9779-8e1e619b12c4","run_id":"c216e1ba-1929-4c2a-9b14-a8da3777dd42","state":"completed"}`
+	const state = `{"sequence_id":"7db1118d-57d9-4657-9779-8e1e619b12c4","run_id":"c216e1ba-1929-4c2a-9b14-a8da3777dd42","state":"completed","reason_code":"instruction_failed","reason_text":"private"}`
 	tracker.observe(t.Context(), jsontext.Value(state))
 	tracker.observe(t.Context(), jsontext.Value(state))
+	if !strings.Contains(logs.String(), "reason_code=instruction_failed") || strings.Contains(logs.String(), "private") {
+		t.Errorf("terminal reason log %s", logs.String())
+	}
 	var collected metricdata.ResourceMetrics
 	if err := reader.Collect(t.Context(), &collected); err != nil {
 		t.Fatal(err)

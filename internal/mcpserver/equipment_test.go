@@ -178,7 +178,7 @@ func TestGuiderActionsUseAraRoutesAndReturnAcceptance(t *testing.T) {
 				t.Errorf("dither pixels = %q", r.URL.Query().Get("pixels"))
 			}
 			w.WriteHeader(http.StatusAccepted)
-			_, _ = io.WriteString(w, `{"operation_id":"guide-op-01","operation_type":"guider.action","accepted_utc":"2026-10-05T00:00:00Z"}`)
+			_, _ = io.WriteString(w, `{"operation_id":"guide-op-01","operation_type":"guider.`+strings.TrimPrefix(r.URL.Path, "/api/v1/equipment/guider/")+`","accepted_utc":"2026-10-05T00:00:00Z"}`)
 		default:
 			t.Errorf("unexpected Ara request: %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
@@ -201,7 +201,7 @@ func TestGuiderActionsUseAraRoutesAndReturnAcceptance(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(encoded), `"outcome":"accepted"`) || !strings.Contains(string(encoded), `"receipt_id":"guide-op-01"`) {
+		if !strings.Contains(string(encoded), `"operation_type":"guider.`+strings.TrimPrefix(call.route, "/api/v1/equipment/guider/")+`"`) || !strings.Contains(string(encoded), `"outcome":"accepted"`) || !strings.Contains(string(encoded), `"receipt_id":"guide-op-01"`) {
 			t.Errorf("%s result = %s, want accepted operation receipt", call.name, encoded)
 		}
 		if counts[call.route] != 1 {
