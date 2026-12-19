@@ -1247,3 +1247,12 @@ func collectCounter(t *testing.T, reader *sdkmetric.ManualReader, name string) i
 	t.Fatalf("metric %q not found", name)
 	return 0
 }
+
+func TestTrackingProbeSnapshotOwnership(t *testing.T) {
+	event := ara.WebSocketEvent{Probe: &ara.TrackingProbe{Usable: new(false)}}
+	snapshot := cloneWebSocketEvent(event)
+	*snapshot.Probe.Usable = true
+	if *event.Probe.Usable {
+		t.Fatal("snapshot changed retained usability")
+	}
+}

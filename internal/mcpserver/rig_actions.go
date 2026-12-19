@@ -116,6 +116,10 @@ func registerRigTools(server *mcp.Server, instrumentation toolInstrumentation, c
 	tools.simple("start_session_stack", "Start the session stack in Ara. Reset clears accumulated frames. Check stack status after acceptance.", MutationNormal, client.StartSessionStack)
 	tools.simple("reset_session_stack", "Reset the session stack in Ara. Reset clears accumulated frames. Check stack status after acceptance.", MutationNormal, client.ResetSessionStack)
 	tools.simple("stop_session_stack", "Stop the session stack in Ara. Reset clears accumulated frames. Check stack status after acceptance.", MutationNormal, client.StopSessionStack)
+	tools.simple("stop_polar_correction", "Request a halt to motorized polar correction. Acceptance does not confirm a stop. A stop_not_confirmed cause means motion may continue.", MutationInterrupt, client.StopCorrection)
+	tools.simple("resume_polar_correction", "Explicitly resume motorized polar correction. This can move both axes.", MutationManual, client.ResumeCorrection)
+	tools.simple("home_polar_aligner", "Move the polar aligner to its home position. Verify clearance first.", MutationManual, client.HomeAligner)
+	tools.simple("stop_polar_aligner", "Request a stop on both polar aligner axes. Check status after acceptance.", MutationInterrupt, client.StopAligner)
 	registerCheckedRigCommand(tools, "cancel_end_night", "Cancel the specified active End Night at the next step boundary. Already completed actions stay in effect.", MutationInterrupt, func(ctx context.Context, i cancelNightInput) (rigCall, error) {
 		if err := client.CheckEndNightRun(ctx, i.ExpectedRunID, requestID(ctx)); err != nil {
 			return nil, err

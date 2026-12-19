@@ -12,6 +12,10 @@ and dated headings. No release has been published.
 
 
 ### Added
+- Reject incomplete frame counts on readable drives.
+- Surface unconfirmed polar stops and distinguish verified total error from fine error in arcminutes.
+- Add guider diagnostics, polar aligner control, target and profile lookups, solver advice, session statistics and bounded album and storage reads.
+- Preserve tracking probe usability separately from the pass result.
 - Match mask previews to their frame sequence and protect pending filter offsets with job IDs.
 - Add mask focusing, filter offset calibration, probe asymmetry and Ara live view and session stacks.
 - Allow focus stops during busy commands and preserve the filter calibration job ID on replay.

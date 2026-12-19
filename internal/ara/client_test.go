@@ -1258,7 +1258,7 @@ func TestRefusalExtensions(t *testing.T) {
 	}
 }
 
-func checkEvent(t *testing.T, frame string, wants ...string) {
+func checkEvent(t *testing.T, frame string, wants ...string) string {
 	t.Helper()
 	frames := []string{frame}
 	server := newSocketServer(func(w http.ResponseWriter, r *http.Request) {
@@ -1299,6 +1299,7 @@ func checkEvent(t *testing.T, frame string, wants ...string) {
 			t.Fatalf("event %s want %s, %v", encoded, want, err)
 		}
 	}
+	return string(encoded)
 }
 
 func TestSequenceReason(t *testing.T) {
@@ -1345,4 +1346,23 @@ func newSocketServer(handle http.HandlerFunc) *socketServer {
 func (s *socketServer) Close() {
 	s.Server.Close()
 	s.handlers.Wait()
+}
+
+func TestPolarStages(t *testing.T) {
+	checkEvent(t, `{"type":"polar_align.correction","seq":30,"payload":{"state":"stopped","cause":"stop_not_confirmed"}}`, "stopped", "stop_not_confirmed")
+	checkEvent(t, `{"type":"polar_align.stage","seq":31,"payload":{"stage":"checking","check_solves_done":1}}`, "checking", "check_solves_done")
+	checkEvent(t, `{"type":"polar_align.correction","seq":32,"payload":{"axis":"altitude","arcmin":-0.3}}`, "altitude", "-0.3")
+	checkEvent(t, `{"type":"polar_align.checked","seq":33,"payload":{"verdict":"fair","fine_error_arcmin":0.1,"total_error_arcmin":12}}`, "fair", `"fine_error_arcmin":0.1`, `"total_error_arcmin":12`)
+}
+
+func TestTrackingEvents(t *testing.T) {
+	checkEvent(t, `{"type":"tracking_probe.started","seq":34,"payload":{"target":"M31","prior_seconds":12}}`, "M31", "prior_seconds")
+	checkEvent(t, `{"type":"tracking_probe.rung_complete","seq":35,"payload":{"rung_index":0,"usable":false,"passed":false}}`, `"usable":false`, `"passed":false`)
+	checkEvent(t, `{"type":"tracking_probe.rung_complete","seq":35,"payload":{"rung_index":0,"usable":true,"passed":false}}`, `"usable":true`, `"passed":false`)
+	legacy := checkEvent(t, `{"type":"tracking_probe.rung_complete","seq":35,"payload":{"rung_index":0,"exposure_seconds":12,"passed":false}}`, "rung_index", `"passed":false`)
+	if strings.Contains(legacy, `"usable"`) {
+		t.Fatalf("invented usability in legacy event: %s", legacy)
+	}
+	checkEvent(t, `{"type":"tracking_probe.completed","seq":36,"payload":{"ceiling_seconds":8,"source":"prior"}}`, "ceiling_seconds", "prior")
+	checkEvent(t, `{"type":"profile.updated","seq":37,"payload":{"section":"optics"}}`, "optics")
 }

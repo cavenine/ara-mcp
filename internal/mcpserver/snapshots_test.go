@@ -110,3 +110,105 @@ func TestRejectOversizedPreview(t *testing.T) {
 		t.Fatal("expected oversized preview rejection")
 	}
 }
+func TestGuiderHistory(t *testing.T) {
+	testSnapshot(t, "get_guider_history", "/equipment/guider/history", `{"steps":[]}`, `"steps":[]`)
+}
+func TestGuiderLive(t *testing.T) {
+	testSnapshot(t, "get_guider_live", "/equipment/guider/live", `{"connected":false}`, `"connected":false`)
+}
+func TestGuiderCalibration(t *testing.T) {
+	testSnapshot(t, "get_guider_calibration", "/equipment/guider/live/calibration", `{"steps":[]}`, `"steps":[]`)
+}
+func TestGuidingAssistant(t *testing.T) {
+	testSnapshot(t, "get_guiding_assistant", "/equipment/guider/live/assistant", `{"state":"idle"}`, `"state":"idle"`)
+}
+func TestPolarAligner(t *testing.T) {
+	testSnapshot(t, "get_polar_aligner", "/equipment/polaraligner", `{"present":false}`, `"present":false`)
+}
+func TestSavedTargets(t *testing.T) {
+	testSnapshot(t, "get_saved_targets", "/profile/saved-targets", `{"targets":[]}`, `"targets":[]`)
+}
+func TestSkyModel(t *testing.T) {
+	testSnapshot(t, "get_sky_model", "/planning/sky-model", `{"frames_considered":12}`, `"frames_considered":12`)
+}
+func TestTrackingCalibration(t *testing.T) {
+	testSnapshot(t, "get_tracking_calibration", "/tracking/calibration", `{"ceiling_seconds":60}`, `"ceiling_seconds":60`)
+}
+func TestTrackingPrior(t *testing.T) {
+	testSnapshot(t, "get_tracking_prior", "/tracking/prior", `{"seconds":null}`, `"seconds":null`)
+}
+func TestGuiderSettings(t *testing.T) {
+	testSnapshot(t, "get_guider_settings", "/profile/guider-advanced", `{"multi_star_enabled":false}`, `"multi_star_enabled":false`)
+}
+func TestUnguidedSettings(t *testing.T) {
+	testSnapshot(t, "get_unguided_settings", "/profile/unguided", `{"guard_enabled":true}`, `"guard_enabled":true`)
+}
+func TestSessionStats(t *testing.T) {
+	testSnapshot(t, "get_session_statistics", "/stats/overview", `{"total_sessions":2}`, `"total_sessions":2`)
+}
+
+func testLookup(t *testing.T, name, method, uri string, args map[string]string, body, want string) {
+	t.Helper()
+	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != method || r.URL.RequestURI() != "/api/v1"+uri {
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+		io.WriteString(w, body)
+	})
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil || result.IsError {
+		t.Fatalf("%s %v %v", name, result, err)
+	}
+	b, err := json.Marshal(result.StructuredContent)
+	if err != nil || !strings.Contains(string(b), want) || strings.Contains(string(b), "private") {
+		t.Fatalf("%s: %s %v", name, b, err)
+	}
+}
+func TestResiduals(t *testing.T) {
+	testLookup(t, "get_guider_residuals", "GET", "/equipment/guider/pa-residuals", map[string]string{}, `[{"sample_seconds":7}]`, `"sample_seconds":7`)
+}
+func TestResolveTarget(t *testing.T) {
+	testLookup(t, "resolve_target", "GET", "/targets/resolve?name=M+31", map[string]string{"name": "M 31"}, `{"status":"resolved","ra_deg":10.68}`, `"ra_deg":10.68`)
+}
+func TestStorageContents(t *testing.T) {
+	testLookup(t, "get_storage_contents", "GET", "/storage/contents?uuid=ABCD-1234", map[string]string{"uuid": "ABCD-1234"}, `{"readable":true,"frames":3,"frames_not_copied":0,"path":"private"}`, `"frames_not_copied":0`)
+}
+func TestGearIdentity(t *testing.T) {
+	testLookup(t, "get_equipment_identity", "GET", "/profile/equipment-identity", map[string]string{}, `{"devices":{"camera":{"name":"Sim","unique_id":"private"}}}`, `"name":"Sim"`)
+}
+func TestSolverAdvice(t *testing.T) {
+	testLookup(t, "get_solver_recommendation", "POST", "/data-manager/solver-recommendation", map[string]string{}, `{"band":"wide"}`, `"band":"wide"`)
+}
+func TestAlbum(t *testing.T) {
+	testLookup(t, "get_album_frames", "GET", "/stats/album-frames?since=2026-10-01T00%3A00%3A00Z", map[string]string{"since": "2026-10-01T00:00:00Z"}, `{"frames":[{"frame_id":"abc","profile_id":"private","ra_deg":42}],"total_lights":1}`, `"ra_deg":42`)
+}
+
+func TestAlbumRejectsInvalidSince(t *testing.T) {
+	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected %s", r.URL)
+	})
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_album_frames", Arguments: map[string]string{"since": "yesterday"}})
+	if err != nil || !result.IsError {
+		t.Fatalf("invalid timestamp: %v %v", result, err)
+	}
+}
+
+func TestStorageContentsMissingCounts(t *testing.T) {
+	for _, body := range []string{`{"readable":true,"frames":3}`, `{"readable":true,"frames":null,"frames_not_copied":0}`} {
+		session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, body) })
+		res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_storage_contents", Arguments: map[string]string{"uuid": "ABCD-1234"}})
+		if err != nil || !res.IsError {
+			t.Errorf("accepted incomplete storage counts %s: %v", body, err)
+		}
+	}
+}
+
+func TestAlbumIncomplete(t *testing.T) {
+	for _, body := range []string{`{"frames":[]}`, `{"frames":null,"total_lights":0}`, `{"frames":[{"frame_id":"a"}],"total_lights":0}`} {
+		session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, body) })
+		res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_album_frames", Arguments: map[string]string{"since": "2026-10-01T00:00:00Z"}})
+		if err != nil || !res.IsError {
+			t.Errorf("accepted incomplete album %s: %v", body, err)
+		}
+	}
+}

@@ -1330,3 +1330,13 @@ IDs and passed for valid, missing and malformed job IDs with one dispatch.
 Implemented for Ara ec9c78a18. SDK and HTTP fixtures cover mask and offset
 commands, separate live view and session stacks, preview size limits, absent
 frames, preview sequence numbers, pending job protection and replay. No focusing or stack performance claim on real hardware.
+
+### T07 diagnostics and planning follow-up (#36, #38, #39)
+
+TestTrackingEvents failed on absent usability and TestTrackingProbeSnapshotOwnership
+failed on shared state. Both passed after preserving and copying the optional flag.
+
+Added guider, polar alignment, planning and storage tools against ec9c78a18.
+Hardware-free MCP and HTTP tests cover 22 registrations and both polar and
+tracking event projections, including unconfirmed stops and verified polar error. Go 1.27 vet, race tests and build passed. Physical
+polar motion remains unverified.

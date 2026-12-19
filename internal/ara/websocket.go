@@ -24,9 +24,12 @@ const araWebSocketVersion = "1"
 
 // WebSocketEvent is a bounded context projection of Ara's event stream.
 type WebSocketEvent struct {
-	Swap       *ManualSwap    `json:"manual_swap,omitzero"`
-	Night      *NightProgress `json:"end_night,omitzero"`
-	MountLimit *MountLimit    `json:"mount_limit,omitzero"`
+	Probe      *TrackingProbe     `json:"tracking_probe,omitzero"`
+	Section    string             `json:"section,omitempty"`
+	Alignment  *AlignmentProgress `json:"alignment,omitzero"`
+	Swap       *ManualSwap        `json:"manual_swap,omitzero"`
+	Night      *NightProgress     `json:"end_night,omitzero"`
+	MountLimit *MountLimit        `json:"mount_limit,omitzero"`
 	RunProgress
 	Type                    string                 `json:"type"`
 	Timestamp               string                 `json:"ts,omitempty"`
@@ -339,6 +342,33 @@ func (c *Client) MaintainControlWebSocketWithEvents(ctx context.Context, conn *w
 						}
 						event.Swap = &p
 					}
+					switch event.Type {
+					case "polar_align.stage", "polar_align.correction", "polar_align.checked":
+						var p AlignmentProgress
+						if err := json.Unmarshal(envelope.Payload, &p); err != nil || len(p.Stage) > 64 || len(p.Axis) > 32 || len(p.Verdict) > 64 || (p.Cause != "" && !refusalToken.MatchString(p.Cause)) {
+							onEvent(WebSocketEvent{Type: "ara.event_gap", Seq: event.Seq, Gap: true})
+							continue
+						}
+						event.Alignment = &p
+					}
+					switch event.Type {
+					case "tracking_probe.started", "tracking_probe.rung_complete", "tracking_probe.completed":
+						var p TrackingProbe
+						if err := json.Unmarshal(envelope.Payload, &p); err != nil || len(p.Target) > 256 || len(p.Source) > 64 {
+							onEvent(WebSocketEvent{Type: "ara.event_gap", Seq: event.Seq, Gap: true})
+							continue
+						}
+						event.Probe = &p
+					case "profile.updated":
+						var p struct {
+							Section string `json:"section"`
+						}
+						if err := json.Unmarshal(envelope.Payload, &p); err != nil || len(p.Section) > 64 {
+							onEvent(WebSocketEvent{Type: "ara.event_gap", Seq: event.Seq, Gap: true})
+							continue
+						}
+						event.Section = p.Section
+					}
 					if isExposureEvent(envelope.Type) {
 						var exposure ExposureEventContext
 						if json.Unmarshal(envelope.Payload, &exposure) != nil || invalidExposureContext(exposure) {
@@ -510,6 +540,31 @@ type ManualSwap struct {
 	PendingName string `json:"pending_name,omitempty"`
 	CurrentSlot *int32 `json:"current_slot,omitzero"`
 	CurrentName string `json:"current_name,omitempty"`
+}
+
+// AlignmentProgress keeps phase, correction and verification measurements.
+type AlignmentProgress struct {
+	Cause            string   `json:"cause,omitempty"`
+	Stage            string   `json:"stage,omitempty"`
+	Done             *int32   `json:"check_solves_done,omitzero"`
+	Total            *int32   `json:"check_solves_total,omitzero"`
+	Axis             string   `json:"axis,omitempty"`
+	Arcmin           *float64 `json:"arcmin,omitzero"`
+	Verdict          string   `json:"verdict,omitempty"`
+	ErrorArcmin      *float64 `json:"fine_error_arcmin,omitzero"`
+	TotalErrorArcmin *float64 `json:"total_error_arcmin,omitzero"`
+}
+
+// TrackingProbe reports a bounded summary of the unguided exposure probe.
+type TrackingProbe struct {
+	Target   string   `json:"target,omitempty"`
+	Prior    *float64 `json:"prior_seconds,omitzero"`
+	Index    *int32   `json:"rung_index,omitzero"`
+	Exposure *float64 `json:"exposure_seconds,omitzero"`
+	Usable   *bool    `json:"usable,omitzero"`
+	Passed   *bool    `json:"passed,omitzero"`
+	Ceiling  *float64 `json:"ceiling_seconds,omitzero"`
+	Source   string   `json:"source,omitempty"`
 }
 
 func validGuideCompletion(event string, g GuiderEventContext) bool {
