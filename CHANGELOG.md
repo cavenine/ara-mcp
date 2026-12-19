@@ -6,9 +6,18 @@ and dated headings. No release has been published.
 ## Unreleased
 
 ### Added
+- Require an explicit operator pause and consent for Ara’s full sequence rewrite, validate edited trees and resolve repeated saved filters.
 - Read sequence plans and daily checklists, skip targets and edit live sequence settings with revision checks.
+- Check live camera edits against connected equipment and preserve the run failure policy.
+- Limit live changes to the five verified exposure settings. Other Ara settings can change execution limits without validation.
+- Require AbortOnError for NINA and Ara exposures and refuse live DARKFLAT edits.
+- Validate live frame types and require offline filter edits to prevent silent slot fallback.
+- Keep loop counts and retry counts fixed during live edits.
+- Require verified Ara revision support for live edits. Reject ambiguous binning and changes to flat exposure ranges.
 
+- Send bodyless POSTs with explicit zero length so Ara accepts immediate pause.
 - Respect Ara WebSocket capacity delays, surface bounded refusals and block unverified mount moves. Add deferred pause and stop controls.
+- Reject overlapping starts and run-targeted stops so a replacement run cannot receive an earlier stop.
 
 
 - Restyle the optional resource dashboard with an astronomy-inspired, responsive

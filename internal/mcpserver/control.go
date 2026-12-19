@@ -185,6 +185,7 @@ type ControlManager struct {
 	transport            string
 	phase                string
 	controlID            string
+	editHold             runEditHold // Accessed only inside the normal mutation lane.
 	requestID            string
 	session              ara.ControlSession
 	connection           *websocket.Conn
@@ -198,6 +199,7 @@ type ControlManager struct {
 	reconnectMaxInterval time.Duration
 	reconnectWindow      time.Duration
 	socketActive         bool
+	runTransition        sync.Mutex
 	normal               chan struct{}
 	interrupt            chan struct{}
 	intents              map[string]*mutationIntent
@@ -823,6 +825,17 @@ func (m *ControlManager) DispatchMutation(ctx context.Context, request MutationR
 	}
 	m.mu.Unlock()
 
+	// Ara addresses stops by sequence ID. A replacement start must not race
+	// the expected-run check and dispatch, even across the two command lanes.
+	if request.Kind == MutationStartRun || (request.Kind == MutationInterrupt && request.ExpectedRunID != "") {
+		if !m.runTransition.TryLock() {
+			if tracked {
+				m.forgetMutationIntent(request.IntentID, entry, MutationReceipt{Outcome: ara.OutcomeFailed, ErrorClass: "busy"})
+			}
+			return MutationReceipt{}, errMutationBusy
+		}
+		defer m.runTransition.Unlock()
+	}
 	lane := m.normal
 	if request.Kind == MutationInterrupt {
 		lane = m.interrupt
@@ -1426,3 +1439,10 @@ func (m *ControlManager) releaseAfterFailedBind(ctx context.Context, session ara
 }
 
 func newControlID() string { return uuid.NewV4().String() }
+
+// Older Ara releases silently ignore additional request fields.
+func (m *ControlManager) reviewedAra() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.identity.daemonGitSHA == "ec9c78a18c88629bcdbca36e9345b2766b322574"
+}

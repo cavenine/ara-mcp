@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"time"
 )
 
 // SequenceTemplate is a listed Ara template with its opaque body preserved.
@@ -229,7 +231,6 @@ func (c *Client) SkipTarget(ctx context.Context, id, requestID string) (Result, 
 type RunFieldChange struct {
 	Path   []int32        `json:"path"`
 	Target string         `json:"target"`
-	Index  *int32         `json:"index,omitzero"`
 	Key    string         `json:"key"`
 	Value  jsontext.Value `json:"value"`
 }
@@ -252,11 +253,69 @@ func (c *Client) EditRun(ctx context.Context, id string, edit RunEdit, requestID
 		return nil, result, err
 	}
 	var saved struct {
-		ID string `json:"id"`
+		Body     editedItem `json:"body"`
+		Modified time.Time  `json:"modified_utc"`
+		ID       string     `json:"id"`
 	}
-	if result.Status != 200 || json.Unmarshal(response, &saved) != nil || saved.ID != id {
+	if result.Status != 200 || json.Unmarshal(response, &saved) != nil || saved.ID != id || saved.Body.Version != "openastroara-sequence-v1" || saved.Body.Type == "" || !saved.Body.matches(edit.Changes) || saved.Modified.IsZero() {
 		result.Outcome = OutcomeUnknown
-		return nil, result, errors.New("invalid edited sequence receipt")
+		return nil, result, &RequestError{Class: "decode", Outcome: OutcomeUnknown, cause: errors.New("invalid edited sequence receipt")}
 	}
 	return response, result, nil
+}
+
+// Project only live-editable settings. Ara adds serializer metadata to Binning.
+type editedItem struct {
+	Version string `json:"schemaVersion"`
+	Type    string `json:"$type"`
+	Items   struct {
+		Values []editedItem `json:"$values"`
+	} `json:"Items"`
+	ExposureTime *float64
+	Gain, Offset *int
+	Binning      *struct{ X, Y int }
+	ImageType    *string
+}
+
+func (root *editedItem) matches(changes []RunFieldChange) bool {
+	for i, change := range changes {
+		// Only the last write to a setting is visible in the saved tree.
+		if slices.ContainsFunc(changes[i+1:], func(other RunFieldChange) bool {
+			return other.Key == change.Key && slices.Equal(other.Path, change.Path)
+		}) {
+			continue
+		}
+		item := root
+		for _, index := range change.Path {
+			if index < 0 || int(index) >= len(item.Items.Values) {
+				return false
+			}
+			item = &item.Items.Values[index]
+		}
+		if item.Type == "" || !item.matchesField(change) {
+			return false
+		}
+	}
+	return true
+}
+
+func (item *editedItem) matchesField(change RunFieldChange) bool {
+	switch change.Key {
+	case "ExposureTime":
+		return matchesSetting(item.ExposureTime, change.Value)
+	case "Gain":
+		return matchesSetting(item.Gain, change.Value)
+	case "Offset":
+		return matchesSetting(item.Offset, change.Value)
+	case "Binning":
+		return matchesSetting(item.Binning, change.Value)
+	case "ImageType":
+		return matchesSetting(item.ImageType, change.Value)
+	}
+	return false
+}
+
+func matchesSetting[T comparable](saved *T, raw jsontext.Value) bool {
+	var want T
+	return saved != nil && json.Unmarshal(raw, &want) == nil && *saved == want
 }
