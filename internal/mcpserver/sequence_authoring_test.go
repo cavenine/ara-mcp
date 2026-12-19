@@ -353,6 +353,11 @@ func newSequenceAuthoringTestSession(t *testing.T, upstreamHandler http.HandlerF
 }
 func sequenceSessionAt(t *testing.T, sha string, upstreamHandler http.HandlerFunc) (*mcp.ClientSession, *bytes.Buffer) {
 	t.Helper()
+	s, logs, _ := sequenceSessionWithControl(t, sha, upstreamHandler)
+	return s, logs
+}
+func sequenceSessionWithControl(t *testing.T, sha string, upstreamHandler http.HandlerFunc) (*mcp.ClientSession, *bytes.Buffer, *ControlManager) {
+	t.Helper()
 	const sessionHostname = "sequence-authoring-test"
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -406,5 +411,5 @@ func sequenceSessionAt(t *testing.T, sha string, upstreamHandler http.HandlerFun
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = clientSession.Close() })
-	return clientSession, &logs
+	return clientSession, &logs, control
 }

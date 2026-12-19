@@ -32,3 +32,9 @@ func testSnapshot(t *testing.T, name, path, body, want string) {
 func TestChecklist(t *testing.T) {
 	testSnapshot(t, "get_preflight_checklist", "/preflight/today", `{"all_good":false,"items":[],"flips":[]}`, `"all_good":false`)
 }
+func TestMountVerification(t *testing.T) {
+	testSnapshot(t, "get_mount_verification", "/equipment/telescope/verify-position-by-solve", `{"available":true}`, `"available":true`)
+}
+func TestEndNightStatus(t *testing.T) {
+	testSnapshot(t, "get_end_night_status", "/end-night/status", `{"cancellable":false}`, `"cancellable":false`)
+}

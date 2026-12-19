@@ -24,7 +24,9 @@ const araWebSocketVersion = "1"
 
 // WebSocketEvent is a bounded context projection of Ara's event stream.
 type WebSocketEvent struct {
-	MountLimit *MountLimit `json:"mount_limit,omitzero"`
+	Swap       *ManualSwap    `json:"manual_swap,omitzero"`
+	Night      *NightProgress `json:"end_night,omitzero"`
+	MountLimit *MountLimit    `json:"mount_limit,omitzero"`
 	RunProgress
 	Type                    string                 `json:"type"`
 	Timestamp               string                 `json:"ts,omitempty"`
@@ -320,6 +322,23 @@ func (c *Client) MaintainControlWebSocketWithEvents(ctx context.Context, conn *w
 						limit.Detail = sanitizeProblemText(limit.Detail)
 						event.MountLimit = &limit
 					}
+					if event.Type == "end_night.progress" {
+						var p NightProgress
+						if err := json.Unmarshal(envelope.Payload, &p); err != nil || len(p.Step) > 64 || len(p.StepState) > 64 || len(p.Detail) > 512 {
+							onEvent(WebSocketEvent{Type: "ara.event_gap", Seq: event.Seq, Gap: true})
+							continue
+						}
+						p.Detail = sanitizeProblemText(p.Detail)
+						event.Night = &p
+					}
+					if event.Type == "equipment.filter_wheel.manual_swap" {
+						var p ManualSwap
+						if err := json.Unmarshal(envelope.Payload, &p); err != nil || len(p.PendingName) > 128 || len(p.CurrentName) > 128 {
+							onEvent(WebSocketEvent{Type: "ara.event_gap", Seq: event.Seq, Gap: true})
+							continue
+						}
+						event.Swap = &p
+					}
 					if isExposureEvent(envelope.Type) {
 						var exposure ExposureEventContext
 						if json.Unmarshal(envelope.Payload, &exposure) != nil || invalidExposureContext(exposure) {
@@ -475,6 +494,22 @@ type MountLimit struct {
 	TrackingStopped *bool  `json:"tracking_stopped"`
 	RunsPaused      *int   `json:"runs_paused"`
 	Detail          string `json:"detail"`
+}
+
+// NightProgress reports a single step of the server-owned shutdown routine.
+type NightProgress struct {
+	Step        string `json:"step,omitempty"`
+	StepState   string `json:"step_state,omitempty"`
+	Detail      string `json:"detail,omitempty"`
+	Cancellable bool   `json:"cancellable"`
+}
+
+// ManualSwap distinguishes a requested position from an installed filter.
+type ManualSwap struct {
+	PendingSlot *int32 `json:"pending_slot,omitzero"`
+	PendingName string `json:"pending_name,omitempty"`
+	CurrentSlot *int32 `json:"current_slot,omitzero"`
+	CurrentName string `json:"current_name,omitempty"`
 }
 
 func validGuideCompletion(event string, g GuiderEventContext) bool {

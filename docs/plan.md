@@ -1306,3 +1306,17 @@ TestLegacyGuiderReceipt preserves accepted IDs from older builds.
 Implemented for Ara ec9c78a18. Mock socket, SDK and terminal observation tests
 cover sequence reasons, mount limits, guide operation correlation, replay
 deduplication and missing events. Live event validation remains pending.
+
+### T07 equipment follow-up (#26, #32–34)
+
+TestEndNightLosesControlDuringStatus and TestManualSwapRunBinding caught
+unwanted POSTs and passed after moving the checks before final authorization.
+
+TestRotatorHaltObservation failed on the missing tool and passed for a moving
+rotator and a later 404 without reissuing the halt.
+
+Implemented against Ara ec9c78a18. Mock SDK and socket checks cover mount
+verification, end-of-night power exclusions, manual swaps, halt routes,
+tracking and dome controls, End Night run ID replay, manual dark frames and DARKFLAT refusal.
+Live verification remains pending. End Night requires no active sequence.
+TestEndNightGuardsEquipment reproduced dispatch during warming and passed after the guard, including interrupt availability.

@@ -48,8 +48,12 @@ const (
 	DeviceCamera DeviceType = "camera"
 	// DeviceTelescope selects Ara's telescope status endpoint.
 	DeviceTelescope DeviceType = "telescope"
+	// DeviceDome selects the connected dome.
+	DeviceDome DeviceType = "dome"
 	// DeviceFocuser selects Ara's focuser status endpoint.
 	DeviceFocuser DeviceType = "focuser"
+	// DeviceRotator selects Ara’s rotator status endpoint.
+	DeviceRotator DeviceType = "rotator"
 	// DeviceFilterWheel selects Ara's filter-wheel status endpoint.
 	DeviceFilterWheel DeviceType = "filterwheel"
 	// DeviceGuider selects Ara's guider status endpoint.
@@ -115,7 +119,7 @@ func (c *Client) GetProfileFilterSetWithRequestID(ctx context.Context, requestID
 // GetDeviceStatusWithRequestID reads status for one supported Ara equipment type.
 func (c *Client) GetDeviceStatusWithRequestID(ctx context.Context, device DeviceType, requestID string) (jsontext.Value, Result, error) {
 	switch device {
-	case DeviceCamera, DeviceTelescope, DeviceFocuser, DeviceFilterWheel, DeviceGuider:
+	case DeviceRotator, DeviceDome, DeviceCamera, DeviceTelescope, DeviceFocuser, DeviceFilterWheel, DeviceGuider:
 	default:
 		return nil, Result{Outcome: OutcomeFailed}, errors.New("ara request: unsupported equipment type")
 	}
@@ -131,4 +135,14 @@ func (c *Client) getJSONWithRequestID(ctx context.Context, route, requestID stri
 // PreflightChecklist reads the server's pre-sleep report without claiming control.
 func (c *Client) PreflightChecklist(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
 	return c.getJSONWithRequestID(ctx, "/preflight/today", requestID)
+}
+
+// MountVerification reads a bounded snapshot from Ara.
+func (c *Client) MountVerification(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/equipment/telescope/verify-position-by-solve", requestID)
+}
+
+// EndNightStatus reads a bounded snapshot from Ara.
+func (c *Client) EndNightStatus(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/end-night/status", requestID)
 }

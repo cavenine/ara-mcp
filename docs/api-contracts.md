@@ -384,3 +384,18 @@ POST /sequences/{id}/skip-target returns 202. POST /sequences/{id}/run/fields
 takes changes and base_modified_utc. A 200 returns the edited sequence, a
 409 can indicate stale paths, and 422 rejects invalid edits. Treat 5xx as
 uncertain because Ara edits the live tree before saving.
+
+### Rig actions (Ara ec9c78a18)
+
+GET and POST /equipment/telescope/verify-position-by-solve report availability
+and run the non-moving check. Never submit the sync offer automatically.
+Before POST /end-night require host_actions from GET /end-night/status, select
+mount explicitly and set shut_down_host and restart_host false. Cancellation
+requests the next step boundary. Inspect end_night.progress and status.
+Manual filter confirmation and cancellation are serialized acknowledgements
+which may resolve a waiting run. The /equipment/focuser/halt and rotator halt
+interrupts require control. Track acceptance separately from observed motion.
+
+On ec9c78a18 a chunked empty pause POST returned 415. The HTTP gateway sets
+Content-Length to zero on bodyless POSTs. The same isolated OmniSim v0.4.0
+lifecycle check passed after this change with a 6,632-byte JPEG preview.

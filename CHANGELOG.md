@@ -12,6 +12,13 @@ and dated headings. No release has been published.
 
 
 ### Added
+- Bind End Night cancellation to its run ID and preserve mount solve outcomes on replay.
+- Block conflicting manual commands and starts while an adapter-dispatched End Night is active.
+- Preserve End Night run IDs on replay and reject manual DARKFLAT exposures because Ara opens the shutter.
+- Add controlled mount verification, end-of-night routines, filter confirmations, frame types, equipment halts, tracking rates and dome following.
+- Expose rotator motion and angles separately from halt acceptance.
+- Verify pending manual swaps and active run IDs. Recheck control after capability reads.
+
 - Surface run failure reasons, flip and mount holds, and match guider completion events by operation ID.
 - Mark incomplete mount-limit evidence as an event gap instead of inventing stop results.
 

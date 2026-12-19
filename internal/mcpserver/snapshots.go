@@ -26,5 +26,10 @@ func registerSnapshots(server *mcp.Server, instrumentation toolInstrumentation, 
 			return data, nil
 		})
 	}
+	register("get_rotator_status", "Read rotator connection and motion state, with mechanical and sky angles in degrees.", func(ctx context.Context, id string) (jsontext.Value, ara.Result, error) {
+		return client.GetDeviceStatusWithRequestID(ctx, ara.DeviceRotator, id)
+	})
 	register("get_preflight_checklist", "Read today's Ara readiness checks, warnings, UTC flip estimates and site-local unattended window. Start checks still apply.", client.PreflightChecklist)
+	register("get_mount_verification", "Read plate-solve availability and camera choice without moving or syncing the mount.", client.MountVerification)
+	register("get_end_night_status", "Read end-of-night steps and cancellation status.", client.EndNightStatus)
 }

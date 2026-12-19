@@ -149,3 +149,33 @@ For guiding start, stop and dither, pass the returned mutation.receipt_id as
 on the matching guider.operation_complete event. Missing events, stale data
 and replay gaps leave completion unknown. Check guider status separately.
 A completed run with reason_code instruction_failed had failed steps.
+
+### Ara equipment snapshots (ec9c78a18)
+
+- `get_end_night_status` — Read End Night steps and cancellation status without control or arguments.
+- `get_rotator_status` returns the connection state, runtime motion state and angles in degrees. An unavailable observation leaves motion unknown.
+- `get_mount_verification` — Read plate-solve availability and camera choice without moving or syncing the mount.
+
+### Additional rig commands (ec9c78a18)
+
+All require control and a unique intent per logical action. HTTP 202 means
+accepted. Check status before assuming that equipment has stopped.
+
+- `verify_mount_position` — Take a plate solve and inspect `mutation.solve_outcome` on first dispatch or replay. Ara can restore trust on agreement. No implicit sync.
+- `halt_focuser` — Interrupt focuser motion. Read get_rig_context to check focuser motion.
+- `halt_rotator` — Interrupt rotator motion. Read get_rotator_status after acceptance.
+- `cancel_end_night` — Supply `expected_run_id` from End Night status to request cancellation at the next step boundary. Accepted means cancellation is pending. Already completed actions stay in effect.
+- `cancel_filter_swap` — Cancel the matching pending slot by `position`. This can fail a waiting sequence instruction.
+- `end_night` — Finish an idle session. Choose leave (stop tracking in place), home or park. Ara stops guiding, disconnects devices and warms the cooler. Host shutdown and restart are disabled. Match `mutation.receipt_id` to `run_id` for progress and final steps via `get_end_night_status`.
+  On verified Ara ec9c78a18 the adapter checks even after restart for an idle or terminal End Night state before allowing manual equipment actions or sequence starts. Stop and cancellation remain available.
+- `confirm_installed_filter` — Report the zero-based position after the operator confirms installation. Requires operator_confirmed=true. Can move focus and release a waiting run.
+- `set_tracking_rate` — Choose Sidereal, Lunar, Solar or King from advertised rates.
+- `set_dome_follow` — Set enabled to control automatic dome movement. Following can be disabled while disconnected.
+
+Both manual filter commands require a matching `runtime.pending_slot` from
+`get_rig_context`. During a run, send `sequence_id` and `expected_run_id`.
+Ara has no prompt ID, so recheck the slot and run after a delay.
+
+`capture_exposure` also accepts image_type LIGHT, DARK, BIAS or FLAT.
+Non-light types require the exact reviewed build because older servers may
+silently take a light exposure. The default stays LIGHT.
