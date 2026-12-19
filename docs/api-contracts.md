@@ -389,3 +389,53 @@ interrupts require control. Track acceptance separately from observed motion.
 On ec9c78a18 a chunked empty pause POST returned 415. The HTTP gateway sets
 Content-Length to zero on bodyless POSTs. The same isolated OmniSim v0.4.0
 lifecycle check passed after this change with a 6,632-byte JPEG preview.
+
+### Ara compatibility review and simulator evidence (#40)
+
+Reviewed [OpenAstroAra.Server at ec9c78a18](https://github.com/open-astro/openastro-ara/tree/ec9c78a18c88629bcdbca36e9345b2766b322574/OpenAstroAra.Server)
+against the earlier 29f72ea22 baseline. All paths below are relative to that server directory.
+
+| Surface | Handler and implementation evidence | Adapter boundary |
+| --- | --- | --- |
+| Run control | `Endpoints/SequenceEndpoints.cs`, `Services/SequencerService.cs` and `Services/SequencerService.FlipResume.cs` | A resume can be accepted while the mount remains held. Read state and its reason again. |
+| Equipment | `Endpoints/EquipmentEndpoints.cs`, `Services/EmergencyStopService.cs`, `Services/MountTrackingWatch.cs` | Distinguish a deliberate stop from unexpected tracking loss. Inspect each emergency rung and refresh device state. |
+| Guiding and alignment | `Services/GuiderLiveService.cs`, `Services/GuiderService.PaResidual.cs`, `Services/PolarAlignerService.cs` and `Contracts/WsEvents/WsEventCatalog.cs` | Match guider completions by operation ID. Polar motion requires owned control. |
+| Focusing and stacking | `Endpoints/BahtinovFocusEndpoints.cs`, `Services/BahtinovFocusService.cs`, `Services/CameraService.LiveStack.cs` and `Services/CameraService.SessionLiveStack.cs` | Live view and session stacks have separate controls and bounded previews. |
+| Planning and statistics | `Endpoints/TargetEndpoints.cs`, `Endpoints/TrackingEndpoints.cs`, `Endpoints/StatsEndpoints.cs` and `Services/SqliteStatsService.cs` | A target lookup can leave the rig. Album reads require a time bound and omit paths. |
+
+#### Isolated OmniSim run, 2026-12-18
+
+Built the pinned source and submodules with .NET SDK 11.0.100 in place of
+11.0.101. Ara reported 0.0.1 and the full SHA above. The disconnected Ubuntu
+24.04 x64 container ran .NET 10.0.14, CFITSIO, fontconfig and OmniSim v0.4.0
+(camera, telescope and filter wheel number 0). The adapter used Go 1.27.1.
+No physical devices, external catalog queries or Pi measurements were involved.
+The final lifecycle and command probes used the clean local merge of adapter
+commits `d6d5b53` and `767bdef`. Earlier control checks ran before profile setup.
+
+- The profile-required check and control session with heartbeat passed.
+  `TestLiveAraSequenceStartAndStateWithPinnedOmniSim` passed again after the
+  HTTP framing fix, including pause, resume, stop, abort and a 6,639-byte JPEG.
+- With tracking on and the mount unparked, MCP emergency stop returned
+  `mount_stopped=true`, `cooler_off=false`, no failed rungs and no parking
+  field. A fresh read showed tracking off and the mount still unparked.
+  A position check on an already trusted mount returned `pose-check-not-needed`.
+- In a five-iteration loop of three-second LIGHT exposures, send pause about
+  0.7 seconds into the run, resume after paused, then stop about 0.7 seconds
+  into the resumed run. Immediate commands added zero FITS files. Repeating
+  with both deferred commands added two. The reported counts at deferred
+  pause and stop were zero and one. Check saved frames separately.
+- Closing the stdio adapter during another run and starting a fresh process
+  preserved the running ID. The new client read state before claiming control,
+  then explicitly acquired control and aborted. The run reached stopped.
+- Disconnecting the simulated camera through Ara while paused and resuming
+  yielded `completed` with `instruction_failed` in state and the completion
+  event. The event buffer also contained individual instruction failures.
+- In a separate stdio sweep, 37 of 40 reads succeeded. Filter offset calibration,
+  sky model and tracking calibration returned 404 on this profile.
+
+A deliberate tracking-off command during pause did not reproduce an unexpected
+tracking loss. Resume proceeded. The continued hold after HTTP 202 is covered
+by `TestResumeAcceptedStillHeld` using a fake Ara. A real flip hold, unexpected
+tracking loss, WebSocket replay expiry, physical motion and imaging remain
+unverified on this build. Process restart and WebSocket replay are separate cases.

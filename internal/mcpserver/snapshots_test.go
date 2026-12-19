@@ -5,11 +5,12 @@ package mcpserver
 
 import (
 	"encoding/json/v2"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func testSnapshot(t *testing.T, name, path, body, want string) {
@@ -172,4 +173,36 @@ func TestSolverAdvice(t *testing.T) {
 }
 func TestAlbum(t *testing.T) {
 	testLookup(t, "get_album_frames", "GET", "/stats/album-frames?since=2026-10-01T00%3A00%3A00Z", map[string]string{"since": "2026-10-01T00:00:00Z"}, `{"frames":[{"frame_id":"abc","profile_id":"private","ra_deg":42}],"total_lights":1}`, `"ra_deg":42`)
+}
+
+func TestSnapshotBoundsAndUnavailablePlans(t *testing.T) {
+	const id = "7db1118d-57d9-4657-9779-8e1e619b12c4"
+	plan := map[string]string{"sequence_id": id}
+	album := map[string]string{"since": "2026-10-01T00:00:00Z"}
+	for _, tc := range []struct {
+		name, tool string
+		args       map[string]string
+		status     int
+		body       string
+	}{
+		{"missing plan", "get_sequence_plan", plan, 404, "{}"},
+		{"oversize plan", "get_sequence_plan", plan, 200, `{"targets":[],"name":"` + strings.Repeat("x", 2<<20) + `"}`},
+		{"album byte limit", "get_album_frames", album, 200, `{"frames":[],"name":"` + strings.Repeat("x", 512<<10) + `"}`},
+		{"album row limit", "get_album_frames", album, 200, `{"frames":[` + strings.Repeat("{},", 500) + `{}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+				io.WriteString(w, tc.body)
+			})
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tc.tool, Arguments: tc.args})
+			if err != nil || !result.IsError {
+				t.Fatalf("expected tool error for %s, transport error %v", tc.name, err)
+			}
+		})
+	}
+}
+func TestActiveSequencePlan(t *testing.T) {
+	const id = "7db1118d-57d9-4657-9779-8e1e619b12c4"
+	testLookup(t, "get_sequence_plan", "GET", "/sequences/"+id+"/plan", map[string]string{"sequence_id": id}, `{"sequence_id":"`+id+`","run_id":"c216e1ba-1929-4c2a-9b14-a8da3777dd42","targets":[]}`, `"run_id":"c216e1ba-1929-4c2a-9b14-a8da3777dd42"`)
 }

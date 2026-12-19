@@ -192,6 +192,15 @@ fault list/detail at `/faults`, guide-camera focus lease endpoints at
 `/jobs/{id}` reader supplies its outcome. See the task-specific entries in
 [`plan.md`](plan.md#task-list) for adapter limits and verification.
 
+The [ec9c78a18 review](api-contracts.md#ara-compatibility-review-and-simulator-evidence-40)
+extends this path through the same client, control manager and owned socket.
+Frame-aware pause and non-LIGHT manual exposure depend on a known build because
+an older server can ignore an unfamiliar request field. Run edits check both the
+run and saved revision. Equipment interrupts can proceed while ordinary commands
+are busy. Guiding completion uses the operation ID. Sequence state and terminal
+events carry reasons even when the terminal state is completed. Stack processing
+and image persistence stay in Ara. See the [December simulator evidence](api-contracts.md#isolated-omnisim-run-2026-12-18).
+
 Ara also exposes guider, rotator, dome, switch, flat-device, calibration, mosaic,
 polar-alignment, diagnostics, and other operations. Select a useful tool surface
 instead of turning every REST route into an MCP tool automatically.

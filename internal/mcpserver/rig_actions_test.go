@@ -4,6 +4,7 @@
 package mcpserver
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -159,4 +161,61 @@ func TestHomeAligner(t *testing.T) {
 }
 func TestStopAligner(t *testing.T) {
 	testRigAction(t, "stop_polar_aligner", "/equipment/polaraligner/stop", "", "", 202, "", true)
+}
+
+func TestStackContentionAndEquipmentInterrupts(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	started, stopped := make(chan struct{}), make(chan struct{})
+	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/equipment/camera/live-stack/start":
+			close(started)
+			select {
+			case <-r.Context().Done():
+				close(stopped)
+			case <-ctx.Done():
+				t.Error("Ara request was not canceled")
+			}
+		case "/api/v1/equipment/focuser/halt", "/api/v1/equipment/rotator/halt":
+			w.WriteHeader(http.StatusAccepted)
+		default:
+			t.Errorf("unexpected request %s", r.URL)
+		}
+	})
+	action := func(name string) *mcp.CallToolParams {
+		return &mcp.CallToolParams{Name: name, Arguments: map[string]string{"control_id": "control-01", "intent_id": "id-" + name}}
+	}
+	stackCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		result, err := session.CallTool(stackCtx, action("start_session_stack"))
+		if err == nil && !result.IsError {
+			t.Error("canceled stack reported success")
+		}
+	}()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("stack never started")
+	}
+	result, err := session.CallTool(ctx, action("reset_liveview_stack"))
+	if err != nil || !result.IsError {
+		t.Fatalf("expected busy result %v %v", result, err)
+	}
+	for _, name := range []string{"halt_focuser", "halt_rotator"} {
+		result, err = session.CallTool(ctx, action(name))
+		if err != nil || result.IsError {
+			t.Fatalf("%s blocked %v %v", name, result, err)
+		}
+	}
+	stop()
+	select {
+	case <-stopped:
+	case <-ctx.Done():
+		t.Fatal("upstream request still active")
+	}
+	<-done
 }
