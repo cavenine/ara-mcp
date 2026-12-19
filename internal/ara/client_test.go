@@ -1256,3 +1256,64 @@ func TestRefusalExtensions(t *testing.T) {
 		}
 	}
 }
+
+func checkEvent(t *testing.T, frame string, wants ...string) {
+	t.Helper()
+	frames := []string{frame}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			t.Errorf("accept WebSocket: %v", err)
+			return
+		}
+		defer conn.CloseNow()
+		for _, frame := range frames {
+			if err := conn.Write(t.Context(), websocket.MessageText, []byte(frame)); err != nil {
+				t.Errorf("write event: %v", err)
+				return
+			}
+		}
+		_, _, _ = conn.Read(t.Context())
+	}))
+	defer server.Close()
+	client, err := New(Config{BaseURL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := client.OpenControlWebSocket(t.Context(), ControlSession{sessionID: "b15e5138-12f0-4c41-8a43-ed79ef527e12"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	var encoded []byte
+	_ = client.MaintainControlWebSocketWithEvents(ctx, conn, nil, nil, func(event WebSocketEvent) {
+		encoded, err = json.Marshal(event)
+		cancel()
+	})
+	for _, want := range wants {
+		if err != nil || !strings.Contains(string(encoded), want) || strings.Contains(string(encoded), "secret") {
+			t.Fatalf("event %s want %s, %v", encoded, want, err)
+		}
+	}
+}
+
+func TestSequenceReason(t *testing.T) {
+	checkEvent(t, `{"type":"sequence.failed","seq":21,"payload":{"reason_code":"instruction_failed","reason_text":"bad token=secret","current_instruction_progress":0,"plan_frames_done":2,"stop_after_frame":false,"current_block_name":"Flats","meridian_flip":{"state":"waiting","target":"M31"},"meridian_wait_seconds_left":3}}`, `"reason_code":"instruction_failed"`, "Flats", "M31", `"stop_after_frame":false`, `"current_instruction_progress":0`, "redacted")
+}
+func TestMountLimit(t *testing.T) {
+	checkEvent(t, `{"type":"telescope.limit_reached","seq":22,"payload":{"limit":"stop_before_meridian","tracking_stopped":false,"minutes":-5,"runs_paused":0}}`, "ara.event_gap")
+	checkEvent(t, `{"type":"telescope.limit_reached","seq":22,"payload":{"limit":"stop_before_meridian","minutes":0,"tracking_stopped":false,"runs_paused":0,"detail":"limit"}}`, `"minutes":0`, `"tracking_stopped":false`, `"runs_paused":0`)
+	checkEvent(t, `{"type":"telescope.limit_reached","seq":22,"payload":{"limit":"stop_before_meridian"}}`, "ara.event_gap")
+	checkEvent(t, `{"type":"telescope.limit_reached","seq":22,"payload":{"limit":"stop_before_meridian","tracking_stopped":null,"minutes":1,"runs_paused":0}}`, "ara.event_gap")
+	checkEvent(t, `{"type":"telescope.limit_reached","seq":22,"payload":{"limit":"stop_before_meridian","minutes":5,"tracking_stopped":false,"runs_paused":1,"detail":"tracking lost"}}`, "stop_before_meridian", `"tracking_stopped":false`, "tracking lost")
+}
+func TestGuideCompletion(t *testing.T) {
+	checkEvent(t, `{"type":"guider.dither_complete","seq":25,"payload":{"ok":false}}`, `"ok":false`)
+	checkEvent(t, `{"type":"guider.dither_complete","seq":26,"payload":{"ok":null}}`, "ara.event_gap")
+	checkEvent(t, `{"type":"guider.dither_complete","seq":27,"payload":{}}`, "ara.event_gap")
+	checkEvent(t, `{"type":"guider.operation_complete","seq":23,"payload":{"operation_id":"op-1","operation":"guider.start","ok":false,"error":"failed token=secret"}}`, "op-1", "guider.start", `"ok":false`, "redacted")
+	checkEvent(t, `{"type":"guider.operation_complete","seq":24,"payload":{"operation_id":"op-1","operation":" ","ok":true}}`, "ara.event_gap")
+}

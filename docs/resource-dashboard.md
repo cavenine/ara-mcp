@@ -242,3 +242,10 @@ Apply observability, context/concurrency, safety, security, and testing skills a
 appropriate, plus benchmark/performance guidance for footprint claims. The bundled
 catalog has no Datastar-specific skill; consult its official
 [SSE reference](https://data-star.dev/reference/sse_events) and Go SDK API when selected.
+
+### Ara ec9c78a18 event details
+
+The event table shows run reasons, block and plan progress, meridian waits,
+pending deferred stops, mount limits and guider operation results. The owned
+buffer still holds up to 128 events with an 8 KiB accounting allowance per
+entry within 1 MiB. The allowance is a retention budget, not a heap measurement.

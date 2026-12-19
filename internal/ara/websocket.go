@@ -24,6 +24,8 @@ const araWebSocketVersion = "1"
 
 // WebSocketEvent is a bounded context projection of Ara's event stream.
 type WebSocketEvent struct {
+	MountLimit *MountLimit `json:"mount_limit,omitzero"`
+	RunProgress
 	Type                    string                 `json:"type"`
 	Timestamp               string                 `json:"ts,omitempty"`
 	Seq                     int64                  `json:"seq"`
@@ -65,6 +67,9 @@ type ExposureEventContext struct {
 
 // GuiderEventContext retains bounded guide-step measurements and session markers.
 type GuiderEventContext struct {
+	OperationID      string   `json:"operation_id,omitempty"`
+	Operation        string   `json:"operation,omitempty"`
+	OK               *bool    `json:"ok,omitzero"`
 	Kind             string   `json:"kind,omitempty"`
 	Frame            *int     `json:"frame,omitempty"`
 	TimeSec          *float64 `json:"time_sec,omitempty"`
@@ -299,6 +304,22 @@ func (c *Client) MaintainControlWebSocketWithEvents(ctx context.Context, conn *w
 						continue
 					}
 					event := WebSocketEvent{Type: envelope.Type, Timestamp: envelope.Timestamp, Seq: envelope.Seq, SequenceID: identity.SequenceID, RunID: identity.RunID, JobID: identity.JobID, FrameID: identity.FrameID, DeviceType: identity.DeviceType, DeviceID: identity.DeviceID, DeviceName: identity.DeviceName, Kind: identity.Kind, Details: identity.Details, Action: identity.Action, DetectedUTC: identity.DetectedUTC, Removed: identity.Removed, State: identity.State, InstructionsCompleted: identity.InstructionsCompleted, InstructionsTotal: identity.InstructionsTotal, CurrentInstructionIndex: identity.CurrentInstructionIndex, FailedInstructionIndex: identity.FailedInstructionIndex, FailedInstructionName: identity.FailedInstructionName, FailureReason: identity.FailureReason}
+					if strings.HasPrefix(event.Type, "sequence.") {
+						if err := json.Unmarshal(envelope.Payload, &event.RunProgress); err != nil || event.RunProgress.invalid() {
+							onEvent(WebSocketEvent{Type: "ara.event_gap", Seq: event.Seq, Gap: true})
+							continue
+						}
+						event.ReasonText = sanitizeProblemText(event.ReasonText)
+					}
+					if event.Type == "telescope.limit_reached" {
+						var limit MountLimit
+						if err := json.Unmarshal(envelope.Payload, &limit); err != nil || limit.Limit == "" || len(limit.Limit) > 64 || len(limit.Detail) > 512 || limit.Minutes == nil || *limit.Minutes < 0 || limit.TrackingStopped == nil || limit.RunsPaused == nil || *limit.RunsPaused < 0 {
+							onEvent(WebSocketEvent{Type: "ara.event_gap", Seq: event.Seq, Gap: true})
+							continue
+						}
+						limit.Detail = sanitizeProblemText(limit.Detail)
+						event.MountLimit = &limit
+					}
 					if isExposureEvent(envelope.Type) {
 						var exposure ExposureEventContext
 						if json.Unmarshal(envelope.Payload, &exposure) != nil || invalidExposureContext(exposure) {
@@ -309,10 +330,11 @@ func (c *Client) MaintainControlWebSocketWithEvents(ctx context.Context, conn *w
 					}
 					if isGuiderEvent(envelope.Type) {
 						var guider GuiderEventContext
-						if err := json.Unmarshal(envelope.Payload, &guider); err != nil || invalidGuiderContext(guider) {
+						if err := json.Unmarshal(envelope.Payload, &guider); err != nil || invalidGuiderContext(guider) || len(guider.Operation) > 64 || safeRequestID(guider.OperationID) != guider.OperationID || !validGuideCompletion(event.Type, guider) {
 							onEvent(WebSocketEvent{Type: "ara.event_gap", Seq: envelope.Seq, Gap: true})
 							continue
 						}
+						guider.Error = sanitizeProblemText(guider.Error)
 						event.Guider = &guider
 					}
 					if isAutofocusEvent(envelope.Type) {
@@ -347,7 +369,11 @@ func isExposureEvent(eventType string) bool {
 }
 
 func isGuiderEvent(eventType string) bool {
-	return eventType == "guider.step" || eventType == "guider.event"
+	switch eventType {
+	case "guider.step", "guider.event", "guider.operation_complete", "guider.dither_complete":
+		return true
+	}
+	return false
 }
 
 func isAutofocusEvent(eventType string) bool { return strings.HasPrefix(eventType, "autofocus.") }
@@ -415,4 +441,48 @@ func controlWebSocketURL(baseURL string) (string, error) {
 	endpoint.RawQuery = ""
 	endpoint.Fragment = ""
 	return endpoint.String(), nil
+}
+
+// RunProgress holds Ara's optional sequence execution context.
+type RunProgress struct {
+	ReasonCode     string        `json:"reason_code,omitempty"`
+	ReasonText     string        `json:"reason_text,omitempty"`
+	Progress       *float64      `json:"current_instruction_progress,omitzero"`
+	WaitSeconds    *int          `json:"meridian_wait_seconds_left,omitzero"`
+	StopAfterFrame *bool         `json:"stop_after_frame,omitzero"`
+	PlanFramesDone *int          `json:"plan_frames_done,omitzero"`
+	Block          string        `json:"current_block_name,omitempty"`
+	Flip           *MeridianFlip `json:"meridian_flip,omitzero"`
+}
+
+// MeridianFlip describes the active target's next flip.
+type MeridianFlip struct {
+	ExpectedUTC string `json:"expected_utc,omitempty"`
+	State       string `json:"state,omitempty"`
+	Target      string `json:"target,omitempty"`
+}
+
+func (p RunProgress) invalid() bool {
+	return len(p.ReasonCode) > 64 || len(p.ReasonText) > 512 || len(p.Block) > 256 ||
+		p.Progress != nil && (*p.Progress < 0 || *p.Progress > 1) || p.WaitSeconds != nil && *p.WaitSeconds < 0 ||
+		p.PlanFramesDone != nil && *p.PlanFramesDone < 0 || p.Flip != nil && (len(p.Flip.State) > 64 || len(p.Flip.Target) > 256 || len(p.Flip.ExpectedUTC) > 64)
+}
+
+// MountLimit reports a meridian safety stop and its observed effects.
+type MountLimit struct {
+	Limit           string `json:"limit"`
+	Minutes         *int   `json:"minutes"`
+	TrackingStopped *bool  `json:"tracking_stopped"`
+	RunsPaused      *int   `json:"runs_paused"`
+	Detail          string `json:"detail"`
+}
+
+func validGuideCompletion(event string, g GuiderEventContext) bool {
+	switch event {
+	case "guider.operation_complete":
+		return g.OK != nil && g.OperationID != "" && isGuiderOperation(g.Operation)
+	case "guider.dither_complete":
+		return g.OK != nil
+	}
+	return true
 }

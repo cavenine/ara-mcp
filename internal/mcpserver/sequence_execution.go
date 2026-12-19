@@ -106,6 +106,7 @@ type SequenceExecutionResult struct {
 }
 
 type sequenceRun struct {
+	ReasonCode string `json:"reason_code"`
 	SequenceID string `json:"sequence_id"`
 	RunID      string `json:"run_id"`
 	State      string `json:"state"`

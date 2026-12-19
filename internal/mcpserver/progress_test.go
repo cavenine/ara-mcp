@@ -110,4 +110,21 @@ func TestFramePreviewReturnsMCPImageContent(t *testing.T) {
 	if err := json.Unmarshal(eventBody, &snapshot); err != nil || !snapshot.Available || snapshot.Stale || len(snapshot.Events) != 2 || snapshot.Events[0].RunID != "run-1" || snapshot.Events[0].InstructionsCompleted != 2 || snapshot.Events[0].InstructionsTotal != 5 || snapshot.Events[1].Exposure == nil || snapshot.Events[1].Exposure.FrameID != "frame-02" || snapshot.Events[1].Exposure.ElapsedMS == nil || *snapshot.Events[1].Exposure.ElapsedMS != elapsedMS {
 		t.Fatalf("event snapshot = %+v, error = %v", snapshot, err)
 	}
+	for i, id := range []string{"op-a", "op-b", "op-a"} {
+		control.recordEvent(ara.WebSocketEvent{Type: "guider.operation_complete", Seq: int64(min(i+3, 4)), Guider: &ara.GuiderEventContext{OperationID: id, OK: new(false)}})
+	}
+	for _, id := range []string{"op-a", "op-b", "missing"} {
+		result, err := clientSession.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_recent_ara_events", Arguments: map[string]string{"operation_id": id}})
+		if err != nil || result.IsError {
+			t.Fatalf("filtered events: %v %v", result, err)
+		}
+		b, _ := json.Marshal(result.StructuredContent)
+		var got EventSnapshot
+		if err := json.Unmarshal(b, &got); err != nil {
+			t.Fatal(err)
+		}
+		if id == "missing" && len(got.Events) != 0 || id != "missing" && (len(got.Events) != 1 || got.Events[0].Guider.OperationID != id) {
+			t.Fatalf("filter %q: %s", id, b)
+		}
+	}
 }

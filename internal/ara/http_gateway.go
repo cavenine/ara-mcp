@@ -306,10 +306,14 @@ func (g *httpGateway) doAttempt(ctx context.Context, input request, method strin
 	}
 	if response.isAccepted && len(response.body) > 0 {
 		var receipt struct {
-			OperationID string `json:"operation_id"`
+			OperationID   string `json:"operation_id"`
+			OperationType string `json:"operation_type"`
 		}
 		if json.Unmarshal(response.body, &receipt) == nil {
 			response.result.ReceiptID = safeRequestID(receipt.OperationID)
+			if isGuiderOperation(receipt.OperationType) {
+				response.result.OperationType = receipt.OperationType
+			}
 		}
 	}
 	return response, nil
@@ -543,4 +547,8 @@ func safeRequestID(value string) string {
 		return ""
 	}
 	return value
+}
+
+func isGuiderOperation(name string) bool {
+	return name == "guider.start" || name == "guider.stop" || name == "guider.dither"
 }

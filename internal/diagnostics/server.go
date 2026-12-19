@@ -337,6 +337,15 @@ const dashboardScript = `
     if(event.failed_instruction_index!==undefined)details.push("failed item "+event.failed_instruction_index+(event.failed_instruction_name?" · "+event.failed_instruction_name:""));
     else if(event.failed_instruction_name)details.push("failed item "+event.failed_instruction_name);
     if(event.failure_reason)details.push(event.failure_reason);
+    if(event.mount_limit)details.push(event.mount_limit.limit+" / "+event.mount_limit.detail);
+    if(event.reason_code)details.push(event.reason_code);
+    if(event.reason_text)details.push(event.reason_text);
+    if(event.current_block_name)details.push(event.current_block_name);
+    if(event.current_instruction_progress!==undefined)details.push(Math.round(100*event.current_instruction_progress)+"%");
+    if(event.plan_frames_done!==undefined)details.push(event.plan_frames_done+" plan frames");
+    if(event.stop_after_frame)details.push("stopping after frame");
+    if(event.meridian_wait_seconds_left!==undefined)details.push("meridian wait "+event.meridian_wait_seconds_left+" s");
+    if(event.meridian_flip)details.push("flip "+event.meridian_flip.state+" "+(event.meridian_flip.target??""));
     if(event.exposure){
       const exposure=event.exposure;
       if(exposure.exposure_sec!==undefined)details.push("exposure "+exposure.exposure_sec+" s");
@@ -346,6 +355,8 @@ const dashboardScript = `
     }
     if(event.guider){
       const guider=event.guider;
+      if(guider.operation_id)details.push((guider.operation??"guide")+" "+guider.operation_id);
+      if(guider.ok!==undefined)details.push(guider.ok?"succeeded":"failed");
       if(guider.frame!==undefined)details.push("guide frame "+guider.frame);
       if(guider.ra_arcsec!==undefined||guider.dec_arcsec!==undefined)details.push("guide error "+(guider.ra_arcsec??"—")+" / "+(guider.dec_arcsec??"—")+" arcsec");
       else if(guider.ra_raw_px!==undefined||guider.dec_raw_px!==undefined)details.push("guide offset "+(guider.ra_raw_px??"—")+" / "+(guider.dec_raw_px??"—")+" px");

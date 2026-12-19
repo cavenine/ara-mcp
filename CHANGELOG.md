@@ -12,6 +12,9 @@ and dated headings. No release has been published.
 
 
 ### Added
+- Surface run failure reasons, flip and mount holds, and match guider completion events by operation ID.
+- Mark incomplete mount-limit evidence as an event gap instead of inventing stop results.
+
 - Require an explicit operator pause and consent for Ara’s full sequence rewrite, validate edited trees and resolve repeated saved filters.
 - Read sequence plans and daily checklists, skip targets and edit live sequence settings with revision checks.
 - Check live camera edits against connected equipment and preserve the run failure policy.

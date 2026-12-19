@@ -1297,3 +1297,12 @@ Do not create empty decision, failure, deployment, or API documents in advance.
   before its task is marked complete.
 - When capabilities land, update the README and tool reference. This plan is the
   roadmap; it is not a substitute for accurate user-facing documentation.
+
+### T14 event follow-up (#28, #31)
+
+TestMountLimit failed on a missing mount result and passed with gap detection.
+TestLegacyGuiderReceipt preserves accepted IDs from older builds.
+
+Implemented for Ara ec9c78a18. Mock socket, SDK and terminal observation tests
+cover sequence reasons, mount limits, guide operation correlation, replay
+deduplication and missing events. Live event validation remains pending.

@@ -61,7 +61,7 @@ const (
 	maxIntentWaiters         = 4
 	maxRecentEvents          = 128
 	maxRecentEventBytes      = 1 << 20
-	recentEventMetadataBytes = 4096 // Conservative per-event bound including device, fault, and telemetry contexts.
+	recentEventMetadataBytes = 8192 // Conservative per-event bound including device, fault, and telemetry contexts.
 )
 
 // MutationKind selects the adapter admission policy for a mutating request.
@@ -99,12 +99,13 @@ type RunSnapshot struct {
 
 // MutationReceipt stores only outcome metadata, never request or result bodies.
 type MutationReceipt struct {
-	Outcome    ara.Outcome `json:"outcome"`
-	ReceiptID  string      `json:"receipt_id,omitempty"`
-	SequenceID string      `json:"sequence_id,omitempty"`
-	ErrorClass string      `json:"error_class,omitempty"`
-	RetrySafe  bool        `json:"retry_safe"`
-	Replayed   bool        `json:"replayed,omitempty"`
+	OperationType string      `json:"operation_type,omitempty"`
+	Outcome       ara.Outcome `json:"outcome"`
+	ReceiptID     string      `json:"receipt_id,omitempty"`
+	SequenceID    string      `json:"sequence_id,omitempty"`
+	ErrorClass    string      `json:"error_class,omitempty"`
+	RetrySafe     bool        `json:"retry_safe"`
+	Replayed      bool        `json:"replayed,omitempty"`
 }
 
 type mutationIntent struct {
@@ -659,6 +660,18 @@ func (m *ControlManager) RecentEvents() EventSnapshot {
 }
 
 func cloneWebSocketEvent(event ara.WebSocketEvent) ara.WebSocketEvent {
+	if event.MountLimit != nil {
+		p := *event.MountLimit
+		p.Minutes = cloneEventValue(p.Minutes)
+		p.TrackingStopped = cloneEventValue(p.TrackingStopped)
+		p.RunsPaused = cloneEventValue(p.RunsPaused)
+		event.MountLimit = &p
+	}
+	event.Progress = cloneEventValue(event.Progress)
+	event.WaitSeconds = cloneEventValue(event.WaitSeconds)
+	event.StopAfterFrame = cloneEventValue(event.StopAfterFrame)
+	event.PlanFramesDone = cloneEventValue(event.PlanFramesDone)
+	event.Flip = cloneEventValue(event.Flip)
 	event.CurrentInstructionIndex = cloneEventValue(event.CurrentInstructionIndex)
 	event.FailedInstructionIndex = cloneEventValue(event.FailedInstructionIndex)
 	if event.Exposure != nil {
@@ -669,6 +682,7 @@ func cloneWebSocketEvent(event ara.WebSocketEvent) ara.WebSocketEvent {
 	}
 	if event.Guider != nil {
 		context := *event.Guider
+		context.OK = cloneEventValue(context.OK)
 		context.Frame = cloneEventValue(context.Frame)
 		context.TimeSec = cloneEventValue(context.TimeSec)
 		context.RARawPX = cloneEventValue(context.RARawPX)

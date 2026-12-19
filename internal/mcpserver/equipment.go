@@ -77,10 +77,11 @@ func registerManualEquipmentTools(server *mcp.Server, instrumentation toolInstru
 			InputSchema: objectSchema(properties, required...),
 			OutputSchema: objectSchema(map[string]*jsonschema.Schema{
 				"mutation": objectSchema(map[string]*jsonschema.Schema{
-					"outcome":     stringSchema("Ara operation outcome: accepted, completed, failed, or unknown"),
-					"receipt_id":  stringSchema("Ara frame, job, or operation receipt identifier when supplied"),
-					"error_class": stringSchema("Bounded mutation error category"),
-					"retry_safe":  {Type: "boolean"}, "replayed": {Type: "boolean"},
+					"outcome":        stringSchema("Ara operation outcome: accepted, completed, failed, or unknown"),
+					"operation_type": stringSchema("Match receipt_id against guider.operation_complete operation_id"),
+					"receipt_id":     stringSchema("Ara frame, job, or operation receipt identifier when supplied"),
+					"error_class":    stringSchema("Bounded mutation error category"),
+					"retry_safe":     {Type: "boolean"}, "replayed": {Type: "boolean"},
 				}),
 				"frame":             {Type: "object", AdditionalProperties: &jsonschema.Schema{}},
 				"job":               {Type: "object", AdditionalProperties: &jsonschema.Schema{}},

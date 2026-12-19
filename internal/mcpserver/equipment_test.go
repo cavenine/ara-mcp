@@ -178,7 +178,7 @@ func TestGuiderActionsUseAraRoutesAndReturnAcceptance(t *testing.T) {
 				t.Errorf("dither pixels = %q", r.URL.Query().Get("pixels"))
 			}
 			w.WriteHeader(http.StatusAccepted)
-			_, _ = io.WriteString(w, `{"operation_id":"guide-op-01","operation_type":"guider.action","accepted_utc":"2026-10-05T00:00:00Z"}`)
+			_, _ = io.WriteString(w, `{"operation_id":"guide-op-01","operation_type":"guider.`+strings.TrimPrefix(r.URL.Path, "/api/v1/equipment/guider/")+`","accepted_utc":"2026-10-05T00:00:00Z"}`)
 		default:
 			t.Errorf("unexpected Ara request: %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
@@ -201,7 +201,7 @@ func TestGuiderActionsUseAraRoutesAndReturnAcceptance(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(encoded), `"outcome":"accepted"`) || !strings.Contains(string(encoded), `"receipt_id":"guide-op-01"`) {
+		if !strings.Contains(string(encoded), `"operation_type":"guider.`+strings.TrimPrefix(call.route, "/api/v1/equipment/guider/")+`"`) || !strings.Contains(string(encoded), `"outcome":"accepted"`) || !strings.Contains(string(encoded), `"receipt_id":"guide-op-01"`) {
 			t.Errorf("%s result = %s, want accepted operation receipt", call.name, encoded)
 		}
 		if counts[call.route] != 1 {
@@ -331,5 +331,29 @@ func TestUnverifiedMount(t *testing.T) {
 		if !result.IsError || !ok || !strings.Contains(msg.Text, "pose_jump_in_session") {
 			t.Errorf("%s hold = %+v", tool, msg)
 		}
+	}
+}
+
+func TestLegacyGuiderReceipt(t *testing.T) {
+	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/sequences":
+			io.WriteString(w, `{"items":[],"has_more":false}`)
+		case "GET /api/v1/equipment/guider":
+			io.WriteString(w, `{"state":"connected"}`)
+		case "POST /api/v1/equipment/guider/start":
+			w.WriteHeader(http.StatusAccepted)
+			io.WriteString(w, `{"operation_id":"guide-old"}`)
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+	})
+	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "start_guiding", Arguments: map[string]string{"control_id": "control-01", "intent_id": "guide-1"}})
+	if err != nil || res.IsError {
+		t.Fatalf("%v %v", res, err)
+	}
+	b, err := json.Marshal(res.StructuredContent)
+	if err != nil || !strings.Contains(string(b), `"receipt_id":"guide-old"`) || !strings.Contains(string(b), `"outcome":"accepted"`) || strings.Contains(string(b), "operation_type") {
+		t.Fatalf("legacy receipt %s %v", b, err)
 	}
 }

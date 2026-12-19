@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -141,8 +142,19 @@ func New(options Options) (*mcp.Server, error) {
 		addTool(server, instrumentation, &mcp.Tool{
 			Name: "get_recent_ara_events", Description: "Read bounded events from this adapter-owned Ara socket, including exposure, guider, autofocus, sequence, equipment, and fault context where Ara supplies it. Outside control no new events arrive; reconcile gaps with state tools.",
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
-		}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (EventSnapshot, error) {
-			return options.Control.RecentEvents(), nil
+		}, func(_ context.Context, _ *mcp.CallToolRequest, input struct {
+			OperationID string `json:"operation_id,omitempty" jsonschema:"Optional guider receipt_id. Missing events do not establish completion."`
+		}) (EventSnapshot, error) {
+			snapshot := options.Control.RecentEvents()
+			if input.OperationID != "" {
+				if !validIntentID(input.OperationID) {
+					return EventSnapshot{}, errInvalidArgument
+				}
+				snapshot.Events = slices.DeleteFunc(snapshot.Events, func(e ara.WebSocketEvent) bool {
+					return e.Type != "guider.operation_complete" || e.Guider == nil || e.Guider.OperationID != input.OperationID
+				})
+			}
+			return snapshot, nil
 		})
 		registerSequenceMutationTools(server, instrumentation, options.Ara, options.Control)
 		addTool(server, instrumentation, &mcp.Tool{
