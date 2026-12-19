@@ -102,6 +102,10 @@ func registerRigTools(server *mcp.Server, instrumentation toolInstrumentation, c
 	tools.simple("start_session_stack", "Start the session stack in Ara. Reset clears accumulated frames. Check stack status after acceptance.", MutationNormal, client.StartSessionStack)
 	tools.simple("reset_session_stack", "Reset the session stack in Ara. Reset clears accumulated frames. Check stack status after acceptance.", MutationNormal, client.ResetSessionStack)
 	tools.simple("stop_session_stack", "Stop the session stack in Ara. Reset clears accumulated frames. Check stack status after acceptance.", MutationNormal, client.StopSessionStack)
+	tools.simple("stop_polar_correction", "Request a halt to motorized polar correction. Observe the next status.", MutationInterrupt, client.StopCorrection)
+	tools.simple("resume_polar_correction", "Explicitly resume motorized polar correction. This can move both axes.", MutationManual, client.ResumeCorrection)
+	tools.simple("home_polar_aligner", "Move the polar aligner to its home position. Verify clearance first.", MutationManual, client.HomeAligner)
+	tools.simple("stop_polar_aligner", "Request a stop on both polar aligner axes. Check status after acceptance.", MutationInterrupt, client.StopAligner)
 }
 
 type rigCall func(context.Context, string) (jsontext.Value, ara.Result, error)

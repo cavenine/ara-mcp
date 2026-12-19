@@ -6,6 +6,7 @@ and dated headings. No release has been published.
 ## Unreleased
 
 ### Added
+- Add guider diagnostics, polar aligner control, target and profile lookups, solver advice, session statistics and bounded album and storage reads.
 - Add mask focusing, filter offset calibration, probe asymmetry and Ara live view and session stacks.
 
 - Add controlled mount verification, end-of-night routines, filter confirmations, frame types, equipment halts, tracking rates and dome following.

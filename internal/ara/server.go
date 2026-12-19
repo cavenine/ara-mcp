@@ -169,3 +169,63 @@ func (c *Client) LiveViewStackStatus(ctx context.Context, requestID string) (jso
 func (c *Client) SessionStackStatus(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
 	return c.getJSONWithRequestID(ctx, "/equipment/camera/live-stack", requestID)
 }
+
+// GuiderHistory reads a bounded snapshot from Ara.
+func (c *Client) GuiderHistory(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/equipment/guider/history", requestID)
+}
+
+// GuiderLive reads a bounded snapshot from Ara.
+func (c *Client) GuiderLive(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/equipment/guider/live", requestID)
+}
+
+// GuiderCalibration reads a bounded snapshot from Ara.
+func (c *Client) GuiderCalibration(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/equipment/guider/live/calibration", requestID)
+}
+
+// GuidingAssistant reads a bounded snapshot from Ara.
+func (c *Client) GuidingAssistant(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/equipment/guider/live/assistant", requestID)
+}
+
+// PolarAligner reads a bounded snapshot from Ara.
+func (c *Client) PolarAligner(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/equipment/polaraligner", requestID)
+}
+
+// SavedTargets reads a bounded snapshot from Ara.
+func (c *Client) SavedTargets(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/profile/saved-targets", requestID)
+}
+
+// SkyModel reads a bounded snapshot from Ara.
+func (c *Client) SkyModel(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/planning/sky-model", requestID)
+}
+
+// TrackingCalibration reads a bounded snapshot from Ara.
+func (c *Client) TrackingCalibration(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/tracking/calibration", requestID)
+}
+
+// TrackingPrior reads a bounded snapshot from Ara.
+func (c *Client) TrackingPrior(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/tracking/prior", requestID)
+}
+
+// GuiderSettings reads a bounded snapshot from Ara.
+func (c *Client) GuiderSettings(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/profile/guider-advanced", requestID)
+}
+
+// UnguidedSettings reads a bounded snapshot from Ara.
+func (c *Client) UnguidedSettings(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/profile/unguided", requestID)
+}
+
+// SessionStats reads a bounded snapshot from Ara.
+func (c *Client) SessionStats(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/stats/overview", requestID)
+}

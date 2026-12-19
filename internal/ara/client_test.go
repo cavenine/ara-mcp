@@ -1338,3 +1338,16 @@ func (s *socketServer) Close() {
 	s.Server.Close()
 	s.handlers.Wait()
 }
+
+func TestPolarStages(t *testing.T) {
+	checkEvent(t, `{"type":"polar_align.stage","seq":31,"payload":{"stage":"checking","check_solves_done":1}}`, "checking", "check_solves_done")
+	checkEvent(t, `{"type":"polar_align.correction","seq":32,"payload":{"axis":"altitude","arcmin":-0.3}}`, "altitude", "-0.3")
+	checkEvent(t, `{"type":"polar_align.checked","seq":33,"payload":{"verdict":"fair","fine_error_arcmin":0.1}}`, "fair", "fine_error_arcmin")
+}
+
+func TestTrackingEvents(t *testing.T) {
+	checkEvent(t, `{"type":"tracking_probe.started","seq":34,"payload":{"target":"M31","prior_seconds":12}}`, "M31", "prior_seconds")
+	checkEvent(t, `{"type":"tracking_probe.rung_complete","seq":35,"payload":{"rung_index":0,"exposure_seconds":12,"passed":false}}`, "rung_index", `"passed":false`)
+	checkEvent(t, `{"type":"tracking_probe.completed","seq":36,"payload":{"ceiling_seconds":8,"source":"prior"}}`, "ceiling_seconds", "prior")
+	checkEvent(t, `{"type":"profile.updated","seq":37,"payload":{"section":"optics"}}`, "optics")
+}

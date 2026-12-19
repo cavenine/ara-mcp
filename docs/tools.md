@@ -182,3 +182,28 @@ when available.
 stack previews. All three JPEG tools return available=false before a frame
 exists and cap a response at 1 MiB. Stack commands change processing only.
 They can operate while a sequence runs. Reset clears accumulated frames.
+
+### Guider, alignment, planning and diagnostic tools
+
+- `get_guider_history` — Read up to 400 historical guide points with age in seconds.
+- `get_guider_live` — Read live guider state and star position in frame pixels.
+- `get_guider_calibration` — Inspect guider calibration and measured steps.
+- `get_guiding_assistant` — Read assistant results without applying settings.
+- `get_polar_aligner` — Read motorized polar aligner presence, capabilities and position.
+- `stop_polar_correction` — Request a halt to motorized polar correction. Observe the next status.
+- `resume_polar_correction` — Explicitly resume motorized polar correction. This can move both axes.
+- `home_polar_aligner` — Move the polar aligner to its home position. Verify clearance first.
+- `stop_polar_aligner` — Request a stop on both polar aligner axes. Check status after acceptance.
+- `get_saved_targets` — Read targets in the active profile with J2000 coordinates in degrees and UTC save times.
+- `get_sky_model` — Read the fitted sky model and UTC fit time when available.
+- `get_tracking_calibration` — Read tracking exposure ceiling in seconds and UTC calibration time.
+- `get_tracking_prior` — Read prior unguided exposure in seconds and its source.
+- `get_guider_settings` — Read the active profile advanced guider settings.
+- `get_unguided_settings` — Read the active profile unguided imaging guard settings.
+- `get_session_statistics` — Read session and frame totals, integration hours and UTC image times.
+- `get_guider_residuals` returns up to 20 polar error estimates in arcminutes and drift in arcseconds per minute.
+- `get_album_frames` requires an RFC3339 `since` timestamp. Narrow the interval on error. Ara has no page cursor here and results must fit both 500 rows and 512 KiB.
+- `resolve_target` takes a `name` up to 128 bytes and returns J2000 degrees. Ara may send the name to SIMBAD on a local miss.
+- `get_storage_contents` may scan the drive identified by `uuid`. It returns aggregate counts and the newest UTC capture time.
+- `get_equipment_identity` returns names and last-seen times by slot. Device identifiers are omitted.
+- `get_solver_recommendation` asks Ara to calculate suitable packages for the optics without installing them.

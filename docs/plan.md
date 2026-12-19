@@ -1297,3 +1297,10 @@ Live verification remains pending. End Night requires no active sequence.
 Implemented for Ara ec9c78a18. SDK and HTTP fixtures cover mask and offset
 commands, separate live view and session stacks, preview size limits, absent
 frames and replay. No focusing or stack performance claim on real hardware.
+
+### T07 diagnostics and planning follow-up (#36, #38, #39)
+
+Added guider, polar alignment, planning and storage tools against ec9c78a18.
+Hardware-free MCP and HTTP tests cover 22 registrations and both polar and
+tracking event projections. Go 1.27 vet, race tests and build passed. Physical
+polar motion remains unverified.

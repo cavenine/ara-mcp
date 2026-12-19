@@ -148,3 +148,15 @@ func TestPickStar(t *testing.T) {
 func TestStartOffsets(t *testing.T) {
 	testRigAction(t, "start_filter_offset_calibration", "/equipment/filterwheel/offsets/calibrate", `,"positions":[0,1]`, `{"positions":[0,1]}`, 202, `{"job_id":"job-1"}`, false)
 }
+func TestStopCorrection(t *testing.T) {
+	testRigAction(t, "stop_polar_correction", "/equipment/polaralign/correction/stop", "", "", 202, "", true)
+}
+func TestResumeCorrection(t *testing.T) {
+	testRigAction(t, "resume_polar_correction", "/equipment/polaralign/correction/resume", "", "", 202, "", false)
+}
+func TestHomeAligner(t *testing.T) {
+	testRigAction(t, "home_polar_aligner", "/equipment/polaraligner/home", "", "", 202, "", false)
+}
+func TestStopAligner(t *testing.T) {
+	testRigAction(t, "stop_polar_aligner", "/equipment/polaraligner/stop", "", "", 202, "", true)
+}

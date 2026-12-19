@@ -211,3 +211,23 @@ func (c *Client) RigPreview(ctx context.Context, source PreviewSource, id string
 	}
 	return b, nil
 }
+
+// StopCorrection dispatches one Ara request without retry.
+func (c *Client) StopCorrection(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.rigPost(ctx, "/equipment/polaralign/correction/stop", requestID, nil, 202)
+}
+
+// ResumeCorrection dispatches one Ara request without retry.
+func (c *Client) ResumeCorrection(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.rigPost(ctx, "/equipment/polaralign/correction/resume", requestID, nil, 202)
+}
+
+// HomeAligner dispatches one Ara request without retry.
+func (c *Client) HomeAligner(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.rigPost(ctx, "/equipment/polaraligner/home", requestID, nil, 202)
+}
+
+// StopAligner dispatches one Ara request without retry.
+func (c *Client) StopAligner(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.rigPost(ctx, "/equipment/polaraligner/stop", requestID, nil, 202)
+}

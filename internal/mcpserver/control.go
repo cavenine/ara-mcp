@@ -658,6 +658,23 @@ func (m *ControlManager) RecentEvents() EventSnapshot {
 }
 
 func cloneWebSocketEvent(event ara.WebSocketEvent) ara.WebSocketEvent {
+	if event.Probe != nil {
+		p := *event.Probe
+		p.Prior = cloneEventValue(p.Prior)
+		p.Index = cloneEventValue(p.Index)
+		p.Exposure = cloneEventValue(p.Exposure)
+		p.Passed = cloneEventValue(p.Passed)
+		p.Ceiling = cloneEventValue(p.Ceiling)
+		event.Probe = &p
+	}
+	if event.Alignment != nil {
+		p := *event.Alignment
+		p.Done = cloneEventValue(p.Done)
+		p.Total = cloneEventValue(p.Total)
+		p.Arcmin = cloneEventValue(p.Arcmin)
+		p.ErrorArcmin = cloneEventValue(p.ErrorArcmin)
+		event.Alignment = &p
+	}
 	if event.Swap != nil {
 		swap := *event.Swap
 		swap.PendingSlot = cloneEventValue(swap.PendingSlot)
