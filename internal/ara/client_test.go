@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -502,7 +503,7 @@ func TestOpenControlWebSocketBindsSessionAndNegotiatesProtocol(t *testing.T) {
 		version   string
 	}
 	observed := make(chan handshake, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newSocketServer(func(w http.ResponseWriter, r *http.Request) {
 		observed <- handshake{
 			path: r.URL.Path, sessionID: r.Header.Get("X-Ara-Session"),
 			version: r.Header.Get("X-Ara-WS-Version"),
@@ -516,7 +517,7 @@ func TestOpenControlWebSocketBindsSessionAndNegotiatesProtocol(t *testing.T) {
 		if _, _, err := conn.Read(context.Background()); err == nil {
 			t.Error("WebSocket read error = nil, want client close")
 		}
-	}))
+	})
 	defer server.Close()
 	client, err := New(Config{BaseURL: server.URL})
 	if err != nil {
@@ -562,7 +563,7 @@ func TestOpenControlWebSocketDoesNotForwardSessionOnRedirect(t *testing.T) {
 
 func TestResumeControlWebSocketSendsLastSeenCursor(t *testing.T) {
 	resumeFrame := make(chan string, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newSocketServer(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			t.Errorf("accept WebSocket: %v", err)
@@ -575,7 +576,7 @@ func TestResumeControlWebSocketSendsLastSeenCursor(t *testing.T) {
 			return
 		}
 		resumeFrame <- string(payload)
-	}))
+	})
 	defer server.Close()
 	client, err := New(Config{BaseURL: server.URL})
 	if err != nil {
@@ -597,7 +598,7 @@ func TestResumeControlWebSocketSendsLastSeenCursor(t *testing.T) {
 
 func TestMaintainControlWebSocketAnswersAraHeartbeatAndRejectsTakeover(t *testing.T) {
 	responses := make(chan string, 2)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newSocketServer(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			t.Errorf("accept WebSocket: %v", err)
@@ -624,7 +625,7 @@ func TestMaintainControlWebSocketAnswersAraHeartbeatAndRejectsTakeover(t *testin
 		} else {
 			responses <- string(payload)
 		}
-	}))
+	})
 	defer server.Close()
 	client, err := New(Config{BaseURL: server.URL})
 	if err != nil {
@@ -658,7 +659,7 @@ func TestMaintainControlWebSocketAnswersAraHeartbeatAndRejectsTakeover(t *testin
 }
 
 func TestMaintainControlWebSocketDeliversAraEvents(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newSocketServer(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			t.Errorf("accept WebSocket: %v", err)
@@ -669,7 +670,7 @@ func TestMaintainControlWebSocketDeliversAraEvents(t *testing.T) {
 			t.Errorf("write event: %v", err)
 		}
 		_, _, _ = conn.Read(t.Context())
-	}))
+	})
 	defer server.Close()
 	client, err := New(Config{BaseURL: server.URL})
 	if err != nil {
@@ -706,7 +707,7 @@ func TestMaintainControlWebSocketKeepsEquipmentFaultContext(t *testing.T) {
 		`{"type":"equipment.fault_action_taken","ts":"` + faultTime + `","seq":9,"payload":{"device_type":"camera","device_id":"cam-1","device_name":"ASI2600","kind":"disconnect_streak","action":"reconnecting"}}`,
 		`{"type":"equipment.state_changed","ts":"` + faultTime + `","seq":10,"payload":{"device_type":"camera","device_id":"cam-1","device_name":"ASI2600","state":"disconnected","removed":true}}`,
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newSocketServer(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			t.Errorf("accept WebSocket: %v", err)
@@ -720,7 +721,7 @@ func TestMaintainControlWebSocketKeepsEquipmentFaultContext(t *testing.T) {
 			}
 		}
 		_, _, _ = conn.Read(t.Context())
-	}))
+	})
 	defer server.Close()
 	client, err := New(Config{BaseURL: server.URL})
 	if err != nil {
@@ -760,7 +761,7 @@ func TestMaintainControlWebSocketKeepsEquipmentFaultContext(t *testing.T) {
 
 func TestMaintainControlWebSocketKeepsExposureContext(t *testing.T) {
 	const frame = `{"type":"camera.exposure_started","ts":"2026-10-06T16:00:00Z","seq":11,"payload":{"frame_id":"frame-01","exposure_sec":30,"started_utc":"2026-10-06T16:00:00Z","kind":"light","filter_name":"Ha"}}`
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newSocketServer(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			t.Errorf("accept WebSocket: %v", err)
@@ -771,7 +772,7 @@ func TestMaintainControlWebSocketKeepsExposureContext(t *testing.T) {
 			t.Errorf("write event: %v", err)
 		}
 		_, _, _ = conn.Read(t.Context())
-	}))
+	})
 	defer server.Close()
 	client, err := New(Config{BaseURL: server.URL})
 	if err != nil {
@@ -803,7 +804,7 @@ func TestMaintainControlWebSocketKeepsExposureContext(t *testing.T) {
 
 func TestMaintainControlWebSocketKeepsGuiderStepContext(t *testing.T) {
 	const frame = `{"type":"guider.step","ts":"2026-10-06T16:00:01Z","seq":12,"payload":{"frame":42,"time_sec":12.5,"ra_raw_px":0.75,"dec_raw_px":-0.25,"ra_arcsec":1.5,"dec_arcsec":-0.5,"ra_duration_ms":120,"dec_duration_ms":-40,"pixel_scale_arcsec":2,"star_mass":5000,"snr":18}}`
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newSocketServer(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			t.Errorf("accept WebSocket: %v", err)
@@ -814,7 +815,7 @@ func TestMaintainControlWebSocketKeepsGuiderStepContext(t *testing.T) {
 			t.Errorf("write event: %v", err)
 		}
 		_, _, _ = conn.Read(t.Context())
-	}))
+	})
 	defer server.Close()
 	client, err := New(Config{BaseURL: server.URL})
 	if err != nil {
@@ -846,7 +847,7 @@ func TestMaintainControlWebSocketKeepsGuiderStepContext(t *testing.T) {
 
 func TestMaintainControlWebSocketKeepsAutofocusContext(t *testing.T) {
 	const frame = `{"type":"autofocus.step_complete","ts":"2026-10-06T16:00:02Z","seq":13,"payload":{"step_index":4,"phase":"fine","position":1200,"hfr":2.35,"stars":87,"kept":true,"total_steps":9}}`
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newSocketServer(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			t.Errorf("accept WebSocket: %v", err)
@@ -857,7 +858,7 @@ func TestMaintainControlWebSocketKeepsAutofocusContext(t *testing.T) {
 			t.Errorf("write event: %v", err)
 		}
 		_, _, _ = conn.Read(t.Context())
-	}))
+	})
 	defer server.Close()
 	client, err := New(Config{BaseURL: server.URL})
 	if err != nil {
@@ -894,7 +895,7 @@ func TestMaintainControlWebSocketKeepsExposureGuiderAndAutofocusLifecycleDetails
 		`{"type":"autofocus.completed","ts":"2026-10-06T16:00:05Z","seq":16,"payload":{"mode":"classic","final_position":1200,"final_hfr":2.1,"duration_seconds":84.5,"probes":9}}`,
 		`{"type":"autofocus.collimation_verdict","ts":"2026-10-06T16:00:06Z","seq":17,"payload":{"severity":"warning","offset_percent":12.5,"direction_degrees":90,"stars_used":37}}`,
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newSocketServer(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			t.Errorf("accept WebSocket: %v", err)
@@ -908,7 +909,7 @@ func TestMaintainControlWebSocketKeepsExposureGuiderAndAutofocusLifecycleDetails
 			}
 		}
 		_, _, _ = conn.Read(t.Context())
-	}))
+	})
 	defer server.Close()
 	client, err := New(Config{BaseURL: server.URL})
 	if err != nil {
@@ -954,7 +955,7 @@ func TestMaintainControlWebSocketMarksMalformedAndOversizedKnownEventsAsGaps(t *
 		`{"type":"guider.step","ts":"2026-10-06T16:00:03Z","seq":14,"payload":{"ra_raw_px":"not-a-number"}}`,
 		`{"type":"autofocus.step_complete","ts":"2026-10-06T16:00:04Z","seq":15,"payload":{"hfr":1000000001}}`,
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newSocketServer(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			t.Errorf("accept WebSocket: %v", err)
@@ -968,7 +969,7 @@ func TestMaintainControlWebSocketMarksMalformedAndOversizedKnownEventsAsGaps(t *
 			}
 		}
 		_, _, _ = conn.Read(t.Context())
-	}))
+	})
 	defer server.Close()
 	client, err := New(Config{BaseURL: server.URL})
 	if err != nil {
@@ -1007,7 +1008,7 @@ func TestMaintainControlWebSocketMarksMalformedAndOversizedKnownEventsAsGaps(t *
 }
 
 func TestMaintainControlWebSocketMarksOversizedDeviceIdentityAsGap(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newSocketServer(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			t.Errorf("accept WebSocket: %v", err)
@@ -1019,7 +1020,7 @@ func TestMaintainControlWebSocketMarksOversizedDeviceIdentityAsGap(t *testing.T)
 			t.Errorf("write event: %v", err)
 		}
 		_, _, _ = conn.Read(t.Context())
-	}))
+	})
 	defer server.Close()
 	client, err := New(Config{BaseURL: server.URL})
 	if err != nil {
@@ -1050,7 +1051,7 @@ func TestMaintainControlWebSocketMarksOversizedDeviceIdentityAsGap(t *testing.T)
 }
 
 func TestMaintainControlWebSocketReportsExpiredResumeAsGap(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newSocketServer(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			t.Errorf("accept WebSocket: %v", err)
@@ -1066,7 +1067,7 @@ func TestMaintainControlWebSocketReportsExpiredResumeAsGap(t *testing.T) {
 			return
 		}
 		_, _, _ = conn.Read(t.Context())
-	}))
+	})
 	defer server.Close()
 	client, err := New(Config{BaseURL: server.URL})
 	if err != nil {
@@ -1260,7 +1261,7 @@ func TestRefusalExtensions(t *testing.T) {
 func checkEvent(t *testing.T, frame string, wants ...string) {
 	t.Helper()
 	frames := []string{frame}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newSocketServer(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			t.Errorf("accept WebSocket: %v", err)
@@ -1274,7 +1275,7 @@ func checkEvent(t *testing.T, frame string, wants ...string) {
 			}
 		}
 		_, _, _ = conn.Read(t.Context())
-	}))
+	})
 	defer server.Close()
 	client, err := New(Config{BaseURL: server.URL})
 	if err != nil {
@@ -1314,4 +1315,26 @@ func TestEndNightProgress(t *testing.T) {
 }
 func TestManualSwap(t *testing.T) {
 	checkEvent(t, `{"type":"equipment.filter_wheel.manual_swap","seq":25,"payload":{"pending_slot":0,"pending_name":"Ha","current_slot":1,"current_name":"R"}}`, `"pending_slot":0`, "Ha", "current_name")
+}
+
+// httptest.Server.Close does not wait for hijacked WebSocket connections.
+// Wait for handler assertions before the test context is cancelled.
+type socketServer struct {
+	*httptest.Server
+	handlers sync.WaitGroup
+}
+
+func newSocketServer(handle http.HandlerFunc) *socketServer {
+	s := new(socketServer)
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.handlers.Add(1)
+		defer s.handlers.Done()
+		handle(w, r)
+	}))
+	return s
+}
+
+func (s *socketServer) Close() {
+	s.Server.Close()
+	s.handlers.Wait()
 }

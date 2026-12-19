@@ -7,6 +7,7 @@ and dated headings. No release has been published.
 
 ### Added
 - Add controlled mount verification, end-of-night routines, filter confirmations, frame types, equipment halts, tracking rates and dome following.
+- Send bodyless POSTs with explicit zero length so Ara accepts immediate pause.
 
 - Surface run failure reasons, flip and mount holds, and match guider completion events by operation ID.
 

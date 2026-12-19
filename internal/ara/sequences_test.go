@@ -68,6 +68,9 @@ func TestSequenceExecutionRequestsUseAraRoutesAndPreserveAcceptance(t *testing.T
 					t.Errorf("request ID = %q, want request-01", got)
 				}
 				body, err := io.ReadAll(r.Body)
+				if !test.start && test.body == "" && len(r.TransferEncoding) > 0 {
+					t.Errorf("unexpected empty request framing %v, type %q", r.TransferEncoding, r.Header.Get("Content-Type"))
+				}
 				if err != nil {
 					t.Errorf("read body: %v", err)
 				}

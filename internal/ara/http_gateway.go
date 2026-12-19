@@ -259,6 +259,9 @@ func (g *httpGateway) doAttempt(ctx context.Context, input request, method strin
 	}
 	if len(input.Body) > 0 {
 		request.SetHeader("Content-Type", "application/json").SetBody(bytes.Clone(input.Body))
+	} else if method == http.MethodPost {
+		// Ara treats chunked empty POSTs as bodies requiring a media type.
+		request.SetContentLength(true)
 	}
 	if query := queryValues(input.Query).Encode(); query != "" {
 		request.SetQueryString(query)

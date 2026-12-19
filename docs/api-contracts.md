@@ -385,3 +385,7 @@ requests the next step boundary. Inspect end_night.progress and status.
 Manual filter confirmation and cancellation are serialized acknowledgements
 which may resolve a waiting run. The /equipment/focuser/halt and rotator halt
 interrupts require control. Track acceptance separately from observed motion.
+
+On ec9c78a18 a chunked empty pause POST returned 415. The HTTP gateway sets
+Content-Length to zero on bodyless POSTs. The same isolated OmniSim v0.4.0
+lifecycle check passed after this change with a 6,632-byte JPEG preview.
