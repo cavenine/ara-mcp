@@ -52,6 +52,8 @@ const (
 	DeviceDome DeviceType = "dome"
 	// DeviceFocuser selects Ara's focuser status endpoint.
 	DeviceFocuser DeviceType = "focuser"
+	// DeviceRotator selects Ara’s rotator status endpoint.
+	DeviceRotator DeviceType = "rotator"
 	// DeviceFilterWheel selects Ara's filter-wheel status endpoint.
 	DeviceFilterWheel DeviceType = "filterwheel"
 	// DeviceGuider selects Ara's guider status endpoint.
@@ -117,7 +119,7 @@ func (c *Client) GetProfileFilterSetWithRequestID(ctx context.Context, requestID
 // GetDeviceStatusWithRequestID reads status for one supported Ara equipment type.
 func (c *Client) GetDeviceStatusWithRequestID(ctx context.Context, device DeviceType, requestID string) (jsontext.Value, Result, error) {
 	switch device {
-	case DeviceDome, DeviceCamera, DeviceTelescope, DeviceFocuser, DeviceFilterWheel, DeviceGuider:
+	case DeviceRotator, DeviceDome, DeviceCamera, DeviceTelescope, DeviceFocuser, DeviceFilterWheel, DeviceGuider:
 	default:
 		return nil, Result{Outcome: OutcomeFailed}, errors.New("ara request: unsupported equipment type")
 	}

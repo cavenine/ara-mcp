@@ -77,8 +77,8 @@ func TestGetServerContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 24 {
-		t.Fatalf("discovered %d tools, want 24", len(tools.Tools))
+	if len(tools.Tools) != 25 {
+		t.Fatalf("discovered %d tools, want 25", len(tools.Tools))
 	}
 	toolNames := make(map[string]bool, len(tools.Tools))
 	for _, tool := range tools.Tools {
@@ -87,7 +87,7 @@ func TestGetServerContext(t *testing.T) {
 			t.Errorf("tool %q is not marked read-only", tool.Name)
 		}
 	}
-	for _, name := range []string{"get_autofocus_state", "get_autofocus_frame", "get_autofocus_calibration", "list_faults", "get_fault", "get_guide_focus_status", "get_guide_focus_frame", "solve_frame"} {
+	for _, name := range []string{"get_rotator_status", "get_autofocus_state", "get_autofocus_frame", "get_autofocus_calibration", "list_faults", "get_fault", "get_guide_focus_status", "get_guide_focus_frame", "solve_frame"} {
 		if !toolNames[name] {
 			t.Errorf("read-only tool %q was not registered", name)
 		}

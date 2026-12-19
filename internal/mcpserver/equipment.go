@@ -96,7 +96,7 @@ func registerManualEquipmentTools(server *mcp.Server, instrumentation toolInstru
 		})
 	}
 	register("capture_exposure", "Start a camera exposure (seconds). Ara returns a frame ID when capture is accepted; inspect that frame separately to confirm persistence.", "camera", map[string]*jsonschema.Schema{
-		"image_type":   stringSchema("Optional LIGHT (default), DARK, BIAS, FLAT or DARKFLAT. Non-light types require verified Ara ec9c78a18."),
+		"image_type":   stringSchema("Optional LIGHT (default), DARK, BIAS or FLAT. Non-light types require verified Ara ec9c78a18."),
 		"exposure_sec": {Type: "number", Description: "Exposure duration in seconds; checked against camera limits"},
 		"gain":         {Type: "integer", Description: "Optional camera gain; checked against camera limits"},
 		"bin_x":        {Type: "integer", Description: "Horizontal binning; defaults to 1"}, "bin_y": {Type: "integer", Description: "Vertical binning; defaults to 1"},
@@ -265,7 +265,7 @@ func validateEquipmentInput(operation string, input *equipmentInput) error {
 	case "capture_exposure":
 		input.ImageType = strings.ToUpper(input.ImageType)
 		switch input.ImageType {
-		case "", "LIGHT", "DARK", "BIAS", "FLAT", "DARKFLAT":
+		case "", "LIGHT", "DARK", "BIAS", "FLAT":
 		default:
 			return errInvalidArgument
 		}

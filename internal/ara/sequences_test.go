@@ -156,3 +156,21 @@ func TestDeleteSequenceUsesAraDeleteRoute(t *testing.T) {
 		t.Fatalf("delete result = %+v, want completed HTTP 204", result)
 	}
 }
+
+func TestEditedSettingsMatchFinalWrites(t *testing.T) {
+	var body editedItem
+	if err := json.Unmarshal([]byte(`{"Items":{"$values":[{"$type":"Exposure","ExposureTime":20.0,"ImageType":"LIGHT","Gain":0,"Offset":-1,"Binning":{"$id":"4","X":2,"Y":2}}]}}`), &body); err != nil {
+		t.Fatal(err)
+	}
+	changes := []RunFieldChange{}
+	for _, c := range [][2]string{{"ExposureTime", "10"}, {"ExposureTime", "20"}, {"ImageType", `"LIGHT"`}, {"Gain", "0"}, {"Offset", "-1"}, {"Binning", `{"X":2,"Y":2}`}} {
+		changes = append(changes, RunFieldChange{Path: []int32{0}, Target: "item", Key: c[0], Value: []byte(c[1])})
+	}
+	if !body.matches(changes) {
+		t.Fatal("valid final settings rejected")
+	}
+	changes[1].Path = []int32{1}
+	if body.matches(changes[1:]) {
+		t.Fatal("accepted absent requested item")
+	}
+}

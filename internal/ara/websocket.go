@@ -315,7 +315,7 @@ func (c *Client) MaintainControlWebSocketWithEvents(ctx context.Context, conn *w
 					}
 					if event.Type == "telescope.limit_reached" {
 						var limit MountLimit
-						if err := json.Unmarshal(envelope.Payload, &limit); err != nil || limit.Limit == "" || len(limit.Limit) > 64 || len(limit.Detail) > 512 || limit.RunsPaused < 0 {
+						if err := json.Unmarshal(envelope.Payload, &limit); err != nil || limit.Limit == "" || len(limit.Limit) > 64 || len(limit.Detail) > 512 || limit.Minutes == nil || *limit.Minutes < 0 || limit.TrackingStopped == nil || limit.RunsPaused == nil || *limit.RunsPaused < 0 {
 							onEvent(WebSocketEvent{Type: "ara.event_gap", Seq: event.Seq, Gap: true})
 							continue
 						}
@@ -349,7 +349,7 @@ func (c *Client) MaintainControlWebSocketWithEvents(ctx context.Context, conn *w
 					}
 					if isGuiderEvent(envelope.Type) {
 						var guider GuiderEventContext
-						if err := json.Unmarshal(envelope.Payload, &guider); err != nil || invalidGuiderContext(guider) || len(guider.Operation) > 64 || safeRequestID(guider.OperationID) != guider.OperationID || event.Type == "guider.operation_complete" && (guider.OperationID == "" || guider.OK == nil || guider.Operation == "") {
+						if err := json.Unmarshal(envelope.Payload, &guider); err != nil || invalidGuiderContext(guider) || len(guider.Operation) > 64 || safeRequestID(guider.OperationID) != guider.OperationID || !validGuideCompletion(event.Type, guider) {
 							onEvent(WebSocketEvent{Type: "ara.event_gap", Seq: envelope.Seq, Gap: true})
 							continue
 						}
@@ -389,7 +389,7 @@ func isExposureEvent(eventType string) bool {
 
 func isGuiderEvent(eventType string) bool {
 	switch eventType {
-	case "guider.step", "guider.event", "guider.operation_complete", "guider.start", "guider.stop", "guider.dither", "guider.dither_complete":
+	case "guider.step", "guider.event", "guider.operation_complete", "guider.dither_complete":
 		return true
 	}
 	return false
@@ -490,9 +490,9 @@ func (p RunProgress) invalid() bool {
 // MountLimit reports a meridian safety stop and its observed effects.
 type MountLimit struct {
 	Limit           string `json:"limit"`
-	Minutes         int    `json:"minutes"`
-	TrackingStopped bool   `json:"tracking_stopped"`
-	RunsPaused      int    `json:"runs_paused"`
+	Minutes         *int   `json:"minutes"`
+	TrackingStopped *bool  `json:"tracking_stopped"`
+	RunsPaused      *int   `json:"runs_paused"`
 	Detail          string `json:"detail"`
 }
 
@@ -510,4 +510,14 @@ type ManualSwap struct {
 	PendingName string `json:"pending_name,omitempty"`
 	CurrentSlot *int32 `json:"current_slot,omitzero"`
 	CurrentName string `json:"current_name,omitempty"`
+}
+
+func validGuideCompletion(event string, g GuiderEventContext) bool {
+	switch event {
+	case "guider.operation_complete":
+		return g.OK != nil && g.OperationID != "" && isGuiderOperation(g.Operation)
+	case "guider.dither_complete":
+		return g.OK != nil
+	}
+	return true
 }
