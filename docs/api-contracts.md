@@ -64,7 +64,7 @@ reported as physical completion.
 | `end_control` | `POST /server/disconnect` | Current control ID; release Ara session. Does not stop a run. | Control mutation. A stale session can return not-found; invalidate local control either way. |
 | `start_sequence` | `POST /sequences/{id}/start`, then `GET /sequences/{id}/state` | Sequence UUID plus intent/control IDs. Ara's required body is `dry_run: false`, `start_from_instruction_index: null`, `continue_on_recoverable_errors: false`; do not present these ignored fields as supported options. The adapter refreshes the saved body, Ara structural validation, profile, connected camera/filter wheel, camera exposure/gain/offset/binning limits, referenced wheel positions/profile labels, and bounded active-run list. `ContinueOnError: true` is rejected because this Ara build may emit `instruction_failed` and still report `completed`. | Implemented T06, equipment-changing and asynchronous. Ara returns 202 with `OperationAcceptedDto`; its `operation_id` is not a completion/job key and the route has no verified idempotency support. An unknown start outcome is returned with reconciliation state when available and is not retried. Ara remains the final execution authority. |
 | `get_sequence_state` | `GET /sequences/{id}/state` | Sequence UUID; return Ara's run-state object unchanged, including run ID, state, progress, timestamps, estimated duration, and captured-frame count. States are `idle`, `starting`, `running`, `paused`, `aborting`, `stopped`, `completed`, `failed`, `pausedawaitinguser`. | Implemented T06, read-only. Explicit reads and immediate post-command reads count a distinct terminal sequence/run pair once. Absent state is not evidence of completion. Run records are in memory and bounded; after Ara restart, saved sequence detail remains but run state is 404/unknown. `GET /server/state.active_sequence_run` is currently an empty placeholder; start preflight inspects `current_run_state` for the bounded sequence list and fails closed at the 100-item limit. |
-| `pause_sequence`, `resume_sequence`, `stop_sequence`, `abort_sequence` | `POST /sequences/{id}/{pause,resume,stop,abort}`, then `GET /sequences/{id}/state` | Sequence UUID, expected run ID, control and intent IDs. Pause/stop/abort have no body; resume sends explicit `recenter: false` and `refocus: false` to avoid implicit telescope/focuser actions (the RPi4 Ara build returns 415 without a JSON body). | Implemented T06, equipment-changing and asynchronous. Each must return 202; a different response is treated as unknown. Fresh state and expected-run-ID checks happen under adapter arbitration. Stop/abort use the reserved interrupt lane. Immediate state is only an observation; state-read failure does not erase acceptance. No mutation is automatically retried. Live simulator checks exercised pause→resume→stop and a separate abort. |
+| `pause_sequence`, `resume_sequence`, `stop_sequence`, `abort_sequence` | `POST /sequences/{id}/{pause,resume,stop,abort}`, then `GET /sequences/{id}/state` | Sequence UUID, expected run ID, control and intent IDs. Immediate pause, stop and abort have no body. See frame controls below; resume sends explicit `recenter: false` and `refocus: false` to disable optional recenter and refocus (the RPi4 Ara build returns 415 without a JSON body). | Implemented T06, equipment-changing and asynchronous. Each must return 202; a different response is treated as unknown. Fresh state and expected-run-ID checks happen under adapter arbitration. Stop/abort use the reserved interrupt lane. Immediate state is only an observation; state-read failure does not erase acceptance. No mutation is automatically retried. Live simulator checks exercised pause→resume→stop and a separate abort. |
 | `emergency_stop` | `POST /server/emergency-stop` | No Ara body; adapter requires local control/intent IDs. Return `already_in_progress`, `runs_aborted`, `exposure_aborted`, `guiding_stopped`, `park_requested`, `flat_panel_light_off`, and `failed_rungs`. | Implemented T07 as a reserved interrupt with Ara's synchronous per-rung result. Existing simulator evidence exercised an active-run abort and mount-park request. The `exposure_aborted` flag currently means the abort command succeeded on a connected camera, not proof an exposure had actually been active. |
 
 ### Initial manual-action tools
@@ -350,3 +350,19 @@ saved/readable state.
 Until their evidence exists, adapters must not advertise untested tool behavior,
 compatibility with a released Ara version, or physical-rig success. Claims about the
 current master/OmniSim checks must stay limited to the exact behaviors above.
+
+### Frame controls and admission (Ara ec9c78a18)
+
+POST /sequences/{id}/pause accepts {"after_frame":true} on the reviewed
+build. Older handlers may silently ignore the body, so the adapter requires the
+exact reviewed daemon SHA for this option. POST /sequences/{id}/stop-after-frame
+is a separate interrupt route. Both require an expected run and return 202.
+A plain pause can discard the current exposure. Recovery on resume may move the
+mount and restart guiding even with optional recenter and refocus disabled.
+
+Ara checks whether a sequence moves the mount and holds it when position is
+unverified. The adapter preserves the refusal and locally checks reported
+mount trust before GoTo, park and center. A 4xx problem can carry a bounded
+reason token and selected pose or altitude parameters in the MCP error text.
+A 503 WebSocket Retry-After in seconds sets a minimum reconnect delay within
+the existing recovery window. Invalid headers use normal backoff.

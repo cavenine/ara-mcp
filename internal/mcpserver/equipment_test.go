@@ -248,3 +248,42 @@ func TestEmergencyStopReturnsAraRungsAndReplaysWithoutRedispatch(t *testing.T) {
 		t.Fatalf("replayed emergency stop = %s, dispatches = %d", replayJSON, stops)
 	}
 }
+
+func TestAraRefusal(t *testing.T) {
+	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		io.WriteString(w, `{"title":"mount","reason":"mount-position-unverified","position_unverified_reason":"pose_jump_in_session","home_is_sensor_search":false,"session_id":"secret"}`)
+	})
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "emergency_stop", Arguments: json.RawMessage(`{"control_id":"control-01","intent_id":"refused-01"}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, ok := result.Content[0].(*mcp.TextContent)
+	if !ok || !result.IsError || !strings.Contains(msg.Text, "mount-position-unverified") || !strings.Contains(msg.Text, "pose_jump_in_session") || !strings.Contains(msg.Text, "home_is_sensor_search") || strings.Contains(msg.Text, "secret") {
+		t.Fatalf("refusal = %+v", msg)
+	}
+}
+
+func TestUnverifiedMount(t *testing.T) {
+	for _, tool := range []string{"slew_telescope", "center_on_coordinates"} {
+		session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v1/equipment/telescope" {
+				t.Errorf("unexpected %s", r.URL.Path)
+				return
+			}
+			io.WriteString(w, `{"state":"connected","capabilities":{"can_slew":true},"runtime":{"position_unverified":true,"position_unverified_reason":"pose_jump_in_session"}}`)
+		})
+		args := json.RawMessage(`{"control_id":"control-01","intent_id":"move-01","right_ascension_hours":1,"declination_degrees":2}`)
+		if tool == "center_on_coordinates" {
+			args = json.RawMessage(`{"control_id":"control-01","intent_id":"move-01","ra_hours":1,"dec_degrees":2}`)
+		}
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tool, Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		msg, ok := result.Content[0].(*mcp.TextContent)
+		if !result.IsError || !ok || !strings.Contains(msg.Text, "pose_jump_in_session") {
+			t.Errorf("%s hold = %+v", tool, msg)
+		}
+	}
+}

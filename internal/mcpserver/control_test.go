@@ -338,6 +338,11 @@ func TestControlManager_DispatchChecksAraIdentityBeforeMutation(t *testing.T) {
 }
 
 func TestControlManager_ReconnectsUsingTheSameAraSession(t *testing.T) {
+	testReconnect(t, false)
+}
+func TestCapacityBackoff(t *testing.T) { testReconnect(t, true) }
+func testReconnect(t *testing.T, full bool) {
+	t.Helper()
 	const sessionID = "b15e5138-12f0-4c41-8a43-ed79ef527e12"
 	var connectCalls atomic.Int64
 	var websocketCalls atomic.Int64
@@ -378,6 +383,12 @@ func TestControlManager_ReconnectsUsingTheSameAraSession(t *testing.T) {
 			}
 			_, _ = io.WriteString(w, `{"session_id":"`+sessionID+`","hostname":"`+request.Hostname+`","connected_at":"2026-10-05T00:00:00Z"}`)
 		case "/api/v1/ws":
+			if full && websocketCalls.Load() > 0 {
+				websocketCalls.Add(1)
+				w.Header().Set("Retry-After", "30")
+				w.WriteHeader(503)
+				return
+			}
 			conn, err := websocket.Accept(w, r, nil)
 			if err != nil {
 				t.Errorf("accept WebSocket: %v", err)
@@ -439,12 +450,28 @@ func TestControlManager_ReconnectsUsingTheSameAraSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(control.stop)
+	if full {
+		control.reconnectWindow = time.Second
+	}
 	control.reconnectInterval = time.Millisecond
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	started, err := control.Begin(ctx, "control-request-01")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if full {
+		for control.Snapshot().ControlOwnership != "connection_lost" {
+			select {
+			case <-ctx.Done():
+				t.Fatal("recovery did not end")
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+		if n := websocketCalls.Load(); n != 2 {
+			t.Fatalf("got %d dials, want one initial and one refused", n)
+		}
+		return
 	}
 	select {
 	case <-reconnected:

@@ -485,3 +485,56 @@ func TestStartSequenceReturnsUnknownWithoutRetryingAmbiguousResponse(t *testing.
 		t.Fatalf("uncertain start replay dispatched again; requests = %d", starts.Load())
 	}
 }
+
+func TestFramePause(t *testing.T) {
+	const id = "7db1118d-57d9-4657-9779-8e1e619b12c4"
+	const run = "c216e1ba-1929-4c2a-9b14-a8da3777dd42"
+	for _, sha := range []string{"unknown", "ec9c78a18c88629bcdbca36e9345b2766b322574"} {
+		var calls atomic.Int64
+		session, _ := sequenceSessionAt(t, sha, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/v1/sequences/" + id + "/state":
+				io.WriteString(w, `{"sequence_id":"`+id+`","run_id":"`+run+`","state":"running"}`)
+			case "/api/v1/sequences/" + id + "/pause":
+				calls.Add(1)
+				b, _ := io.ReadAll(r.Body)
+				if string(b) != `{"after_frame":true}` {
+					t.Errorf("pause body %s", b)
+				}
+				w.WriteHeader(202)
+			default:
+				t.Errorf("unexpected %s", r.URL.Path)
+			}
+		})
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "pause_sequence", Arguments: json.RawMessage(`{"control_id":"control-01","intent_id":"frame-01","sequence_id":"` + id + `","expected_run_id":"` + run + `","after_frame":true}`)})
+		if err != nil || result.IsError != (sha == "unknown") || (calls.Load() == 1) != (sha != "unknown") {
+			t.Fatalf("build %s, calls %d, result %+v, error %v", sha, calls.Load(), result, err)
+		}
+	}
+}
+
+func TestDeferredStop(t *testing.T) {
+	testRunCommand(t, "stop_sequence_after_frame", "stop-after-frame")
+}
+
+func testRunCommand(t *testing.T, tool, route string) {
+	t.Helper()
+	const id = "7db1118d-57d9-4657-9779-8e1e619b12c4"
+	const run = "c216e1ba-1929-4c2a-9b14-a8da3777dd42"
+	var calls atomic.Int64
+	session, _ := newSequenceAuthoringTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/sequences/" + id + "/state":
+			io.WriteString(w, `{"sequence_id":"`+id+`","run_id":"`+run+`","state":"running"}`)
+		case "POST /api/v1/sequences/" + id + "/" + route:
+			calls.Add(1)
+			w.WriteHeader(202)
+		default:
+			t.Errorf("unexpected %s", r.URL.Path)
+		}
+	})
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tool, Arguments: json.RawMessage(`{"control_id":"control-01","intent_id":"command-01","sequence_id":"` + id + `","expected_run_id":"` + run + `"}`)})
+	if err != nil || result.IsError || calls.Load() != 1 {
+		t.Fatalf("calls %d, result %+v, error %v", calls.Load(), result, err)
+	}
+}

@@ -315,6 +315,11 @@ func addTool[In, Out any](server *mcp.Server, instrumentation toolInstrumentatio
 		attrs = metric.WithAttributes(attribute.String("mcp.tool.name", toolName), attribute.String("mcp.transport", instrumentation.transport), attribute.String("mcp.outcome", outcome))
 		instrumentation.metrics.calls.Add(ctx, 1, attrs)
 		instrumentation.metrics.duration.Record(ctx, time.Since(started).Seconds(), attrs)
+		if api, ok := errors.AsType[*ara.APIError](callErr); ok && api.Refusal != nil {
+			if body, err := json.Marshal(api.Refusal); err == nil {
+				callErr = fmt.Errorf("%w (Ara refusal %s)", callErr, body)
+			}
+		}
 		return nil, out, callErr
 	})
 }

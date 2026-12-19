@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -138,7 +139,10 @@ type websocketEventPayload struct {
 
 // WebSocketHandshakeError contains only the HTTP status, never the server body
 // or session capability.
-type WebSocketHandshakeError struct{ StatusCode int }
+type WebSocketHandshakeError struct {
+	StatusCode int
+	RetryAfter time.Duration
+}
 
 func (e *WebSocketHandshakeError) Error() string {
 	return fmt.Sprintf("ara websocket: handshake failed with http status %d", e.StatusCode)
@@ -185,7 +189,13 @@ func (c *Client) OpenControlWebSocket(ctx context.Context, session ControlSessio
 		return nil, ctx.Err()
 	}
 	if response != nil {
-		return nil, &WebSocketHandshakeError{StatusCode: response.StatusCode}
+		failure := &WebSocketHandshakeError{StatusCode: response.StatusCode}
+		if response.StatusCode == http.StatusServiceUnavailable {
+			if seconds, parseErr := strconv.ParseUint(response.Header.Get("Retry-After"), 10, 32); parseErr == nil {
+				failure.RetryAfter = time.Duration(seconds) * time.Second
+			}
+		}
+		return nil, failure
 	}
 	return nil, errors.New("ara websocket: dial failed")
 }

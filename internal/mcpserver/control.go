@@ -1224,6 +1224,7 @@ func (m *ControlManager) reconnectControlSession(ctx context.Context, oldConnect
 		span.End()
 	}()
 	delay := m.reconnectInterval
+	var retryAfter time.Duration
 	for {
 		if recoveryContext.Err() != nil {
 			return nil, false
@@ -1300,6 +1301,9 @@ func (m *ControlManager) reconnectControlSession(ctx context.Context, oldConnect
 					if connection != nil {
 						_ = connection.CloseNow()
 					}
+					if handshake, ok := errors.AsType[*ara.WebSocketHandshakeError](reclaimErr); ok {
+						retryAfter = handshake.RetryAfter
+					}
 					if !retryControlError(reclaimErr) {
 						return nil, false
 					}
@@ -1312,7 +1316,11 @@ func (m *ControlManager) reconnectControlSession(ctx context.Context, oldConnect
 		} else if !retryControlError(err) {
 			return nil, false
 		}
-		timer := time.NewTimer(delay)
+		if deadline, ok := recoveryContext.Deadline(); ok && retryAfter >= time.Until(deadline) {
+			return nil, false
+		}
+		timer := time.NewTimer(max(delay, retryAfter))
+		retryAfter = 0
 		select {
 		case <-recoveryContext.Done():
 			timer.Stop()

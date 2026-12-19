@@ -191,3 +191,13 @@ func (c *Client) InstantiateSequenceTemplateWithRequestID(ctx context.Context, t
 	}, &response)
 	return response, result, err
 }
+
+// PauseAfterFrame lets Ara file the current exposure before suspending.
+func (c *Client) PauseAfterFrame(ctx context.Context, id, requestID string) (Result, error) {
+	return c.do(ctx, request{Method: http.MethodPost, Route: "/sequences/{id}/pause", PathParams: map[string]string{"id": id}, Body: []byte(`{"after_frame":true}`), RequestID: requestID}, nil)
+}
+
+// StopAfterFrame requests a stop once the current frame is filed.
+func (c *Client) StopAfterFrame(ctx context.Context, id, requestID string) (Result, error) {
+	return c.sequenceRunControl(ctx, id, "stop-after-frame", requestID)
+}

@@ -1233,3 +1233,26 @@ func TestDo_RecordsSanitizedMetricsAndTraceForDecodeFailure(t *testing.T) {
 		t.Fatalf("request count=%d duration count=%d error counts=%v, want two measurements, one decode and one timeout", requestCount, durationCount, errorCounts)
 	}
 }
+
+func TestRefusalExtensions(t *testing.T) {
+	for _, tc := range []struct {
+		status     int
+		body, want string
+	}{
+		{400, `{"title":"invalid","reason":"capture-settings-unsupported"}`, "capture-settings-unsupported"},
+		{409, `{"title":"store_unavailable"}`, "store_unavailable"},
+		{409, `{"title":"busy","reason":"polar-align-moving-mount"}`, "polar-align-moving-mount"},
+		{400, `{"title":"invalid","reason":{"token":"private"}}`, ""},
+		{409, `{"title":"busy","reason":"Bearer secret"}`, ""},
+		{500, `{"title":"failure","reason":"camera-busy"}`, ""},
+	} {
+		e := parseAPIError(tc.status, []byte(tc.body))
+		got := ""
+		if e.Refusal != nil {
+			got = e.Refusal.Reason
+		}
+		if got != tc.want || e.Title == "" {
+			t.Errorf("problem = %+v, want reason %q", e, tc.want)
+		}
+	}
+}

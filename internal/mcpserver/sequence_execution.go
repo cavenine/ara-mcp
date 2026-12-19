@@ -42,12 +42,15 @@ func registerSequenceExecutionTools(server *mcp.Server, instrumentation toolInst
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input sequenceStartInput) (SequenceExecutionResult, error) {
 		return startSequence(ctx, instrumentation, client, control, input)
 	})
-	for _, action := range []string{"pause", "resume", "stop", "abort"} {
-		action := action
+	for _, action := range []string{"pause", "resume", "stop", "abort", "stop_after_frame"} {
+		schema := executionMutationInputSchema(true)
+		if action == "pause" {
+			schema.Properties["after_frame"] = &jsonschema.Schema{Type: "boolean", Description: "Finish and file the exposure before pausing. Requires verified Ara build ec9c78a18."}
+		}
 		addTool(server, instrumentation, &mcp.Tool{
-			Name:        action + "_sequence",
+			Name:        runToolName(action),
 			Description: actionDescription(action),
-			InputSchema: executionMutationInputSchema(true), OutputSchema: startSchema,
+			InputSchema: schema, OutputSchema: startSchema,
 			Annotations: &mcp.ToolAnnotations{OpenWorldHint: new(false)},
 		}, func(ctx context.Context, _ *mcp.CallToolRequest, input sequenceRunControlInput) (SequenceExecutionResult, error) {
 			return controlSequence(ctx, instrumentation, client, control, action, input)
@@ -66,6 +69,7 @@ type sequenceRunControlInput struct {
 	IntentID      string `json:"intent_id"`
 	SequenceID    string `json:"sequence_id"`
 	ExpectedRunID string `json:"expected_run_id"`
+	AfterFrame    bool   `json:"after_frame,omitzero"`
 }
 
 // SequenceExecutionResult separates Ara command acceptance from its observed state.
@@ -103,12 +107,21 @@ func executionMutationSchema() *jsonschema.Schema {
 	}, "mutation")
 }
 
+func runToolName(action string) string {
+	if action == "stop_after_frame" {
+		return "stop_sequence_after_frame"
+	}
+	return action + "_sequence"
+}
+
 func actionDescription(action string) string {
 	switch action {
 	case "pause":
-		return "Ask Ara to pause the specified active run, then return its accepted receipt and an immediate state observation."
+		return "Pause immediately by default. Ara can discard an in-flight exposure and repeat it on resume. Flat sets and flips finish first. Check state for actual suspension."
 	case "resume":
-		return "Ask Ara to resume the specified active run with recentering and refocusing disabled, then return its accepted receipt and an immediate state observation."
+		return "Resume with optional recenter and refocus disabled. Recovery may restart tracking, slew after a failed flip or restart guiding. Check for continuing safety holds."
+	case "stop_after_frame":
+		return "Request a stop after the current exposure is filed. Check state until stopped."
 	case "stop":
 		return "Ask Ara to stop the specified active run, then return its accepted receipt and an immediate state observation."
 	default:
@@ -166,18 +179,28 @@ func controlSequence(ctx context.Context, instrumentation toolInstrumentation, c
 	if err != nil {
 		return SequenceExecutionResult{}, fmt.Errorf("%w: expected_run_id must be an Ara run UUID", errInvalidArgument)
 	}
+	if input.AfterFrame {
+		control.mu.Lock()
+		sha := control.identity.daemonGitSHA
+		control.mu.Unlock()
+		// Older servers silently accept a pause body without honoring after_frame.
+		if action != "pause" || sha != "ec9c78a18c88629bcdbca36e9345b2766b322574" {
+			return SequenceExecutionResult{}, fmt.Errorf("%w: after_frame requires pause on verified Ara ec9c78a18", errUnsupportedEquipment)
+		}
+	}
 	arguments, err := json.Marshal(struct {
 		SequenceID string `json:"sequence_id"`
-	}{sequenceID})
+		AfterFrame bool   `json:"after_frame,omitzero"`
+	}{sequenceID, input.AfterFrame})
 	if err != nil {
 		return SequenceExecutionResult{}, fmt.Errorf("encode run-control intent: %w", err)
 	}
 	kind := MutationRunControl
-	if action == "stop" || action == "abort" {
+	if action == "stop" || action == "abort" || action == "stop_after_frame" {
 		kind = MutationInterrupt
 	}
 	receipt, err := control.DispatchMutation(ctx, MutationRequest{
-		ControlID: input.ControlID, IntentID: input.IntentID, Operation: action + "_sequence",
+		ControlID: input.ControlID, IntentID: input.IntentID, Operation: runToolName(action),
 		Arguments: arguments, Kind: kind, ExpectedRunID: expectedRunID,
 		Preflight: func(ctx context.Context) (RunSnapshot, error) {
 			state, _, err := client.GetSequenceStateWithRequestID(ctx, sequenceID, requestID(ctx))
@@ -198,9 +221,15 @@ func controlSequence(ctx context.Context, instrumentation toolInstrumentation, c
 		var dispatchErr error
 		switch action {
 		case "pause":
-			result, dispatchErr = client.PauseSequenceWithRequestID(ctx, sequenceID, requestID(ctx))
+			if input.AfterFrame {
+				result, dispatchErr = client.PauseAfterFrame(ctx, sequenceID, requestID(ctx))
+			} else {
+				result, dispatchErr = client.PauseSequenceWithRequestID(ctx, sequenceID, requestID(ctx))
+			}
 		case "resume":
 			result, dispatchErr = client.ResumeSequenceWithRequestID(ctx, sequenceID, requestID(ctx))
+		case "stop_after_frame":
+			result, dispatchErr = client.StopAfterFrame(ctx, sequenceID, requestID(ctx))
 		case "stop":
 			result, dispatchErr = client.StopSequenceWithRequestID(ctx, sequenceID, requestID(ctx))
 		case "abort":
