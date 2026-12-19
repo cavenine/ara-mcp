@@ -36,6 +36,39 @@ type rigTools struct {
 
 func registerRigTools(server *mcp.Server, instrumentation toolInstrumentation, client *ara.Client, control *ControlManager) {
 	tools := rigTools{server, instrumentation, client, control}
+	registerRigCommand(tools, "start_filter_offset_calibration", "Run autofocus across selected filters. Inspect the job and calibration results before explicitly saving.", MutationManual, func(i struct {
+		rigIDs
+		ara.OffsetSelection
+	}) (rigCall, error) {
+		if len(i.Positions) == 0 || len(i.Positions) > 64 || slices.Min(i.Positions) < 0 {
+			return nil, errInvalidArgument
+		}
+		return func(ctx context.Context, id string) (jsontext.Value, ara.Result, error) {
+			return client.StartOffsets(ctx, i.OffsetSelection, id)
+		}, nil
+	})
+	registerRigCommand(tools, "pick_bahtinov_star", "Pick a star by nonnegative x and y pixels in the full binned frame. Account for any preview crop.", MutationManual, func(i struct {
+		rigIDs
+		ara.MaskPixel
+	}) (rigCall, error) {
+		if i.X < 0 || i.Y < 0 {
+			return nil, errInvalidArgument
+		}
+		return func(ctx context.Context, id string) (jsontext.Value, ara.Result, error) {
+			return client.PickMaskStar(ctx, i.MaskPixel, id)
+		}, nil
+	})
+	registerRigCommand(tools, "start_bahtinov_focus", "Start repeated exposures with the Bahtinov mask installed. Stop the loop before removing it.", MutationManual, func(i struct {
+		rigIDs
+		ara.MaskSettings
+	}) (rigCall, error) {
+		if !finite(i.Exposure) || i.Exposure < 0.05 || i.Exposure > 30 || i.Binning < 1 || i.Binning > 4 {
+			return nil, errInvalidArgument
+		}
+		return func(ctx context.Context, id string) (jsontext.Value, ara.Result, error) {
+			return client.StartMaskFocus(ctx, i.MaskSettings, id)
+		}, nil
+	})
 	registerRigCommand(tools, "set_dome_follow", "Turn automatic dome following on or off. Enabling can rotate the dome.", MutationManual, tools.follow)
 	registerRigCommand(tools, "set_tracking_rate", "Select an advertised tracking rate on the connected telescope. Does not turn tracking on.", MutationManual, tools.tracking)
 	registerRigCommand(tools, "confirm_installed_filter", "Report a physical manual filter installation only after the operator confirms it. Can release a waiting sequence.", MutationNormal, func(i installedInput) (rigCall, error) {
@@ -59,6 +92,16 @@ func registerRigTools(server *mcp.Server, instrumentation toolInstrumentation, c
 	tools.simple("halt_rotator", "Interrupt rotator motion. Check device state after acceptance.", MutationInterrupt, client.HaltRotator)
 	tools.simple("cancel_end_night", "Request cancellation at the next step boundary. Already completed actions stay in effect.", MutationInterrupt, client.CancelEndNight)
 	tools.simple("cancel_filter_swap", "Cancel the pending manual filter prompt without reporting a physical installation.", MutationNormal, client.CancelFilterSwap)
+	tools.simple("stop_bahtinov_focus", "Stop the mask focus loop before removing the mask.", MutationManual, client.StopBahtinov)
+	tools.simple("cancel_filter_offset_calibration", "Request cancellation of filter offset calibration. Observe status.", MutationManual, client.CancelOffsets)
+	tools.simple("save_filter_offset_calibration", "Explicitly save finished offsets after reviewing measurements.", MutationManual, client.SaveOffsets)
+	tools.simple("discard_filter_offset_calibration", "Discard pending measured offsets without saving them.", MutationManual, client.DiscardOffsets)
+	tools.simple("start_liveview_stack", "Start the liveview stack in Ara. Reset clears accumulated frames. Check stack status after acceptance.", MutationNormal, client.StartLiveViewStack)
+	tools.simple("reset_liveview_stack", "Reset the liveview stack in Ara. Reset clears accumulated frames. Check stack status after acceptance.", MutationNormal, client.ResetLiveViewStack)
+	tools.simple("stop_liveview_stack", "Stop the liveview stack in Ara. Reset clears accumulated frames. Check stack status after acceptance.", MutationNormal, client.StopLiveViewStack)
+	tools.simple("start_session_stack", "Start the session stack in Ara. Reset clears accumulated frames. Check stack status after acceptance.", MutationNormal, client.StartSessionStack)
+	tools.simple("reset_session_stack", "Reset the session stack in Ara. Reset clears accumulated frames. Check stack status after acceptance.", MutationNormal, client.ResetSessionStack)
+	tools.simple("stop_session_stack", "Stop the session stack in Ara. Reset clears accumulated frames. Check stack status after acceptance.", MutationNormal, client.StopSessionStack)
 }
 
 type rigCall func(context.Context, string) (jsontext.Value, ara.Result, error)

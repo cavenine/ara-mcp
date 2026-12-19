@@ -4,6 +4,8 @@
 package ara
 
 import (
+	"bytes"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -18,7 +20,7 @@ func TestGetAutofocusStateWithRequestIDUsesAraContract(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		_, _ = io.WriteString(w, `{"state":"running","mode":"classic","phase":"sweep","trigger":"manual","started_utc":"2026-10-06T16:00:00Z","total_steps":9,"completed_steps":4,"probes":[{"index":4,"phase":"fine","position":1200,"hfr":2.35,"stars":87,"kept":true}],"fit":{"algorithm":"parabola","r_squared":0.98,"best_position":1201.5,"predicted_hfr":2.1,"within_sampled_range":true,"curve":[{"position":1200,"hfr":2.35}]},"has_frame":true,"frame_seq":7,"frame_position":1200,"frame_hfr":2.35}`)
+		_, _ = io.WriteString(w, `{"state":"running","mode":"classic","phase":"sweep","trigger":"manual","started_utc":"2026-10-06T16:00:00Z","total_steps":9,"completed_steps":4,"probes":[{"index":4,"phase":"fine","position":1200,"hfr":2.35,"stars":87,"kept":true,"asymmetry":0.25}],"fit":{"algorithm":"parabola","r_squared":0.98,"best_position":1201.5,"predicted_hfr":2.1,"within_sampled_range":true,"curve":[{"position":1200,"hfr":2.35}]},"has_frame":true,"frame_seq":7,"frame_position":1200,"frame_hfr":2.35}`)
 	}))
 	defer server.Close()
 	client, err := New(Config{BaseURL: server.URL})
@@ -28,6 +30,10 @@ func TestGetAutofocusStateWithRequestIDUsesAraContract(t *testing.T) {
 	run, _, err := client.GetAutofocusStateWithRequestID(t.Context(), "test-request")
 	if err != nil {
 		t.Fatal(err)
+	}
+	b, _ := json.Marshal(run)
+	if !bytes.Contains(b, []byte(`"asymmetry":0.25`)) {
+		t.Errorf("lost autofocus asymmetry %s", b)
 	}
 	if run.State != "running" || run.Mode == nil || *run.Mode != "classic" || run.CompletedSteps != 4 || len(run.Probes) != 1 || run.Probes[0].Position != 1200 || run.Fit == nil || run.Fit.Algorithm != "parabola" || !run.HasFrame || run.FrameSeq != 7 {
 		t.Fatalf("autofocus state = %+v", run)

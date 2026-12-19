@@ -144,3 +144,28 @@ func (c *Client) MountVerification(ctx context.Context, requestID string) (jsont
 func (c *Client) EndNightStatus(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
 	return c.getJSONWithRequestID(ctx, "/end-night/status", requestID)
 }
+
+// AutofocusStepSize reads a bounded snapshot from Ara.
+func (c *Client) AutofocusStepSize(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/autofocus/step-size", requestID)
+}
+
+// BahtinovState reads a bounded snapshot from Ara.
+func (c *Client) BahtinovState(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/bahtinov-focus/state", requestID)
+}
+
+// FilterOffsetState reads a bounded snapshot from Ara.
+func (c *Client) FilterOffsetState(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/equipment/filterwheel/offsets/calibration", requestID)
+}
+
+// LiveViewStackStatus reads a bounded snapshot from Ara.
+func (c *Client) LiveViewStackStatus(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/equipment/camera/liveview/stack", requestID)
+}
+
+// SessionStackStatus reads a bounded snapshot from Ara.
+func (c *Client) SessionStackStatus(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.getJSONWithRequestID(ctx, "/equipment/camera/live-stack", requestID)
+}

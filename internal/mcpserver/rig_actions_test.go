@@ -109,3 +109,42 @@ func TestEndNightRefusesLegacyDaemon(t *testing.T) {
 		t.Fatalf("legacy status result %v %v", result, err)
 	}
 }
+func TestStopBahtinov(t *testing.T) {
+	testRigAction(t, "stop_bahtinov_focus", "/bahtinov-focus/stop", "", "", 204, "", false)
+}
+func TestCancelOffsets(t *testing.T) {
+	testRigAction(t, "cancel_filter_offset_calibration", "/equipment/filterwheel/offsets/calibration/cancel", "", "", 204, "", false)
+}
+func TestSaveOffsets(t *testing.T) {
+	testRigAction(t, "save_filter_offset_calibration", "/equipment/filterwheel/offsets/calibration/save", "", "", 204, "", false)
+}
+func TestDiscardOffsets(t *testing.T) {
+	testRigAction(t, "discard_filter_offset_calibration", "/equipment/filterwheel/offsets/calibration/discard", "", "", 204, "", false)
+}
+func TestStartLiveViewStack(t *testing.T) {
+	testRigAction(t, "start_liveview_stack", "/equipment/camera/liveview/stack/start", "", "", 202, "", true)
+}
+func TestResetLiveViewStack(t *testing.T) {
+	testRigAction(t, "reset_liveview_stack", "/equipment/camera/liveview/stack/reset", "", "", 204, "", true)
+}
+func TestStopLiveViewStack(t *testing.T) {
+	testRigAction(t, "stop_liveview_stack", "/equipment/camera/liveview/stack/stop", "", "", 204, "", true)
+}
+func TestStartSessionStack(t *testing.T) {
+	testRigAction(t, "start_session_stack", "/equipment/camera/live-stack/start", "", "", 202, "", true)
+}
+func TestResetSessionStack(t *testing.T) {
+	testRigAction(t, "reset_session_stack", "/equipment/camera/live-stack/reset", "", "", 204, "", true)
+}
+func TestStopSessionStack(t *testing.T) {
+	testRigAction(t, "stop_session_stack", "/equipment/camera/live-stack/stop", "", "", 204, "", true)
+}
+func TestMaskFocus(t *testing.T) {
+	testRigAction(t, "start_bahtinov_focus", "/bahtinov-focus/start", `,"exposure_sec":1,"binning":2`, `{"exposure_sec":1,"binning":2}`, 202, "", false)
+}
+func TestPickStar(t *testing.T) {
+	testRigAction(t, "pick_bahtinov_star", "/bahtinov-focus/pick", `,"x":10,"y":12`, `{"x":10,"y":12}`, 204, "", false)
+}
+func TestStartOffsets(t *testing.T) {
+	testRigAction(t, "start_filter_offset_calibration", "/equipment/filterwheel/offsets/calibrate", `,"positions":[0,1]`, `{"positions":[0,1]}`, 202, `{"job_id":"job-1"}`, false)
+}

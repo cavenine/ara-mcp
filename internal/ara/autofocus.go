@@ -12,12 +12,13 @@ import (
 )
 
 type AutofocusProbe struct {
-	Index    int     `json:"index"`
-	Phase    string  `json:"phase"`
-	Position int     `json:"position"`
-	HFR      float64 `json:"hfr"`
-	Stars    int     `json:"stars"`
-	Kept     bool    `json:"kept"`
+	Asymmetry *float64 `json:"asymmetry,omitzero"`
+	Index     int      `json:"index"`
+	Phase     string   `json:"phase"`
+	Position  int      `json:"position"`
+	HFR       float64  `json:"hfr"`
+	Stars     int      `json:"stars"`
+	Kept      bool     `json:"kept"`
 }
 
 type AutofocusCurvePoint struct {

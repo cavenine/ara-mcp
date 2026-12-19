@@ -1291,3 +1291,9 @@ Implemented against Ara ec9c78a18. Mock SDK and socket checks cover mount
 verification, end-of-night power exclusions, manual swaps, halt routes,
 tracking and dome controls, receipt replay and manual dark frames.
 Live verification remains pending. End Night requires no active sequence.
+
+### T07 focus and stack follow-up (#35, #37)
+
+Implemented for Ara ec9c78a18. SDK and HTTP fixtures cover mask and offset
+commands, separate live view and session stacks, preview size limits, absent
+frames and replay. No focusing or stack performance claim on real hardware.

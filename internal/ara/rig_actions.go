@@ -96,3 +96,118 @@ func (c *Client) DomeFollow(ctx context.Context, enabled bool, id string) (jsont
 		Enabled bool `json:"enabled"`
 	}{enabled}, 200)
 }
+
+// StopBahtinov dispatches one Ara request without retry.
+func (c *Client) StopBahtinov(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.rigPost(ctx, "/bahtinov-focus/stop", requestID, nil, 204)
+}
+
+// CancelOffsets dispatches one Ara request without retry.
+func (c *Client) CancelOffsets(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.rigPost(ctx, "/equipment/filterwheel/offsets/calibration/cancel", requestID, nil, 204)
+}
+
+// SaveOffsets dispatches one Ara request without retry.
+func (c *Client) SaveOffsets(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.rigPost(ctx, "/equipment/filterwheel/offsets/calibration/save", requestID, nil, 204)
+}
+
+// DiscardOffsets dispatches one Ara request without retry.
+func (c *Client) DiscardOffsets(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.rigPost(ctx, "/equipment/filterwheel/offsets/calibration/discard", requestID, nil, 204)
+}
+
+// StartLiveViewStack dispatches one Ara request without retry.
+func (c *Client) StartLiveViewStack(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.rigPost(ctx, "/equipment/camera/liveview/stack/start", requestID, nil, 202)
+}
+
+// ResetLiveViewStack dispatches one Ara request without retry.
+func (c *Client) ResetLiveViewStack(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.rigPost(ctx, "/equipment/camera/liveview/stack/reset", requestID, nil, 204)
+}
+
+// StopLiveViewStack dispatches one Ara request without retry.
+func (c *Client) StopLiveViewStack(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.rigPost(ctx, "/equipment/camera/liveview/stack/stop", requestID, nil, 204)
+}
+
+// StartSessionStack dispatches one Ara request without retry.
+func (c *Client) StartSessionStack(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.rigPost(ctx, "/equipment/camera/live-stack/start", requestID, nil, 202)
+}
+
+// ResetSessionStack dispatches one Ara request without retry.
+func (c *Client) ResetSessionStack(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.rigPost(ctx, "/equipment/camera/live-stack/reset", requestID, nil, 204)
+}
+
+// StopSessionStack dispatches one Ara request without retry.
+func (c *Client) StopSessionStack(ctx context.Context, requestID string) (jsontext.Value, Result, error) {
+	return c.rigPost(ctx, "/equipment/camera/live-stack/stop", requestID, nil, 204)
+}
+
+// MaskSettings configure Bahtinov focus captures.
+type MaskSettings struct {
+	Exposure float64 `json:"exposure_sec" jsonschema:"Exposure in seconds between 0.05 and 30"`
+	Binning  int32   `json:"binning" jsonschema:"Camera binning from 1 to 4"`
+}
+
+// StartMaskFocus starts a Bahtinov capture loop.
+func (c *Client) StartMaskFocus(ctx context.Context, i MaskSettings, id string) (jsontext.Value, Result, error) {
+	return c.rigJSON(ctx, "/bahtinov-focus/start", id, i, 202)
+}
+
+// MaskPixel is a position on the full binned frame, before preview cropping.
+type MaskPixel struct {
+	X int32 `json:"x"`
+	Y int32 `json:"y"`
+}
+
+// PickMaskStar locks the focus readout to the selected star.
+func (c *Client) PickMaskStar(ctx context.Context, i MaskPixel, id string) (jsontext.Value, Result, error) {
+	return c.rigJSON(ctx, "/bahtinov-focus/pick", id, i, 204)
+}
+
+// OffsetSelection identifies the slots for a filter focus calibration.
+type OffsetSelection struct {
+	Positions []int32 `json:"positions" jsonschema:"Selected filter slot indices including at least one non-reference filter"`
+}
+
+// StartOffsets returns the calibration job without saving its results.
+func (c *Client) StartOffsets(ctx context.Context, i OffsetSelection, id string) (jsontext.Value, Result, error) {
+	return c.rigJSON(ctx, "/equipment/filterwheel/offsets/calibrate", id, i, 202)
+}
+
+// PreviewSource selects an Ara-rendered JPEG.
+type PreviewSource uint8
+
+const (
+	MaskPreview PreviewSource = iota
+	SessionPreview
+	LiveViewPreview
+)
+
+// RigPreview reads at most one bounded frame. HTTP 204 means no frame yet.
+func (c *Client) RigPreview(ctx context.Context, source PreviewSource, id string) ([]byte, error) {
+	var route string
+	switch source {
+	case MaskPreview:
+		route = "/bahtinov-focus/frame"
+	case SessionPreview:
+		route = "/equipment/camera/live-stack/frame"
+	case LiveViewPreview:
+		route = "/equipment/camera/liveview/stack/frame"
+	default:
+		return nil, errors.New("invalid Ara preview source")
+	}
+	var b []byte
+	result, err := c.do(ctx, request{Method: http.MethodGet, Route: route, RequestID: id, RawResponse: true, MaxResponseBytes: maxPreviewBytes}, &b)
+	if err != nil || result.Status == 204 {
+		return nil, err
+	}
+	if result.Status != 200 || len(b) < 4 || b[0] != 255 || b[1] != 216 || b[len(b)-2] != 255 || b[len(b)-1] != 217 {
+		return nil, errors.New("invalid Ara preview")
+	}
+	return b, nil
+}

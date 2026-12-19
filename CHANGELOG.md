@@ -6,6 +6,8 @@ and dated headings. No release has been published.
 ## Unreleased
 
 ### Added
+- Add mask focusing, filter offset calibration, probe asymmetry and Ara live view and session stacks.
+
 - Add controlled mount verification, end-of-night routines, filter confirmations, frame types, equipment halts, tracking rates and dome following.
 - Send bodyless POSTs with explicit zero length so Ara accepts immediate pause.
 

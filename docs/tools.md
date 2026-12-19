@@ -155,3 +155,30 @@ accepted. Check status before assuming that equipment has stopped.
 `capture_exposure` also accepts image_type LIGHT, DARK, BIAS, FLAT or DARKFLAT.
 Non-light types require the exact reviewed build because older servers may
 silently take a light exposure. The default stays LIGHT.
+- `get_autofocus_step_size` — Read next autofocus step size in focuser steps and its source.
+- `get_bahtinov_state` — Read the mask focus loop status and frame dimensions in pixels.
+- `stop_bahtinov_focus` — Stop the mask focus loop before removing the mask.
+- `get_filter_offset_calibration` — Read pending filter focus offsets in focuser steps and per-filter results.
+- `cancel_filter_offset_calibration` — Request cancellation of filter offset calibration. Observe status.
+- `save_filter_offset_calibration` — Explicitly save finished offsets after reviewing measurements.
+- `discard_filter_offset_calibration` — Discard pending measured offsets without saving them.
+- `get_liveview_stack` — Read liveview stacking counts and status.
+- `start_liveview_stack` — Start the liveview stack in Ara. Reset clears accumulated frames. Check stack status after acceptance.
+- `reset_liveview_stack` — Reset the liveview stack in Ara. Reset clears accumulated frames. Check stack status after acceptance.
+- `stop_liveview_stack` — Stop the liveview stack in Ara. Reset clears accumulated frames. Check stack status after acceptance.
+- `get_session_stack` — Read session stacking counts and status.
+- `start_session_stack` — Start the session stack in Ara. Reset clears accumulated frames. Check stack status after acceptance.
+- `reset_session_stack` — Reset the session stack in Ara. Reset clears accumulated frames. Check stack status after acceptance.
+- `stop_session_stack` — Stop the session stack in Ara. Reset clears accumulated frames. Check stack status after acceptance.
+
+For mask focusing use `start_bahtinov_focus` with exposure_sec (0.05–30)
+and binning (1–4). Read `get_bahtinov_frame` and use `pick_bahtinov_star`
+with x and y in full binned pixels. Stop the loop before removing the mask.
+`start_filter_offset_calibration` accepts 1–64 filter positions. Review the
+job and per-filter status before saving. Autofocus probes include asymmetry
+when available.
+
+`get_liveview_stack_frame` and `get_session_stack_frame` read Ara's respective
+stack previews. All three JPEG tools return available=false before a frame
+exists and cap a response at 1 MiB. Stack commands change processing only.
+They can operate while a sequence runs. Reset clears accumulated frames.
